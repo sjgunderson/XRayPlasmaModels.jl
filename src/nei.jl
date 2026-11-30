@@ -29,6 +29,18 @@ const NEI_VARIANTS = (
     (:bpshock, :Bpshock, :BpshockModel, :plane_shock, :tied, true),
     (:bvpshock, :Bvpshock, :BvpshockModel, :plane_shock, :partial, true),
     (:bvvpshock, :Bvvpshock, :BvvpshockModel, :plane_shock, :full, true),
+    (:npshock, :Npshock, :NpshockModel, :nonuniform_shock, :tied, false),
+    (:vnpshock, :Vnpshock, :VnpshockModel, :nonuniform_shock, :partial, false),
+    (:vvnpshock, :Vvnpshock, :VvnpshockModel, :nonuniform_shock, :full, false),
+    (:bnpshock, :Bnpshock, :BnpshockModel, :nonuniform_shock, :tied, true),
+    (:bvnpshock, :Bvnpshock, :BvnpshockModel, :nonuniform_shock, :partial, true),
+    (:bvvnpshock, :Bvvnpshock, :BvvnpshockModel, :nonuniform_shock, :full, true),
+    (:sedov, :Sedov, :SedovModel, :sedov, :tied, false),
+    (:vsedov, :Vsedov, :VsedovModel, :sedov, :partial, false),
+    (:vvsedov, :Vvsedov, :VvsedovModel, :sedov, :full, false),
+    (:bsedov, :Bsedov, :BsedovModel, :sedov, :tied, true),
+    (:bvsedov, :Bvsedov, :BvsedovModel, :sedov, :partial, true),
+    (:bvvsedov, :Bvvsedov, :BvvsedovModel, :sedov, :full, true),
     (:equil, :Equil, :EquilModel, :equilibrium, :tied, false),
     (:vequil, :Vequil, :VequilModel, :equilibrium, :equil_partial, false),
     (:bequil, :Bequil, :BequilModel, :equilibrium, :tied, true),
@@ -121,6 +133,18 @@ for (evaluator, _, _, family, mode, broadened) in NEI_VARIANTS
             tau = pshock_ages(tau_low, tau_high)
             return nei_spectrum(edges, db, tau, nothing, $kind, $broadened; thermal_broadening, options...)
         end
+    elseif family === :nonuniform_shock
+        @eval function $evaluator(edges, db::AtomDB; kT_e::Real = 0.5,
+                tau_low::Real = 0.0, tau_high::Real = 1e11, thermal_broadening::Bool = $broadened, options...)
+            history = NpshockHistory(kT_e, tau_low, tau_high)
+            return nei_spectrum(edges, db, history, nothing, $kind, $broadened; thermal_broadening, options...)
+        end
+    elseif family === :sedov
+        @eval function $evaluator(edges, db::AtomDB; kT_e::Real = 0.5, tau::Real = 1e11,
+                thermal_broadening::Bool = $broadened, options...)
+            history = SedovHistory(kT_e, tau)
+            return nei_spectrum(edges, db, history, nothing, $kind, $broadened; thermal_broadening, options...)
+        end
     else
         @eval function $evaluator(edges, db::AtomDB; thermal_broadening::Bool = $broadened, options...)
             return nei_spectrum(edges, db, nothing, nothing, $kind, $broadened; thermal_broadening, options...)
@@ -158,7 +182,7 @@ struct ShockAgeGrid{T<:Real}
     weights::Vector{T}
 end
 
-function pshock_ages(tau_low, tau_high)
+function pshock_ages(tau_low, tau_high; linear_bins = 40)
     lower, upper = promote(tau_low + 0.0, tau_high + 0.0)
     if !(isfinite(lower) && isfinite(upper) && 0 <= lower <= upper)
         throw(DomainError((tau_low, tau_high), "Shock ages must be finite and satisfy 0 <= tau_low <= tau_high"))
@@ -172,7 +196,7 @@ function pshock_ages(tau_low, tau_high)
         step = log(upper / 1e8) / 199
         [lower; [1e8 * exp(i * step) for i in 0:199]]
     else
-        [lower + span * (i / 40) for i in 0:40]
+        [lower + span * (i / linear_bins) for i in 0:linear_bins]
     end
     edges[end] = upper
     widths = diff(edges)
@@ -293,10 +317,14 @@ function nei_coefficients(data, elements, constants, scales, kT, tau, kT_init)
     return coefficients
 end
 
+function ion_temperature_node(table::IonBalanceTable, kT)
+    lower, upper, fraction = temperature_bracket(table.temperatures, kT)
+    return fraction <= 0.5 ? lower : upper
+end
+
 function evolve_ions!(fractions, table::IonBalanceTable, kT, tau, kT_init)
     z = length(fractions) - 1
-    lower, upper, fraction = temperature_bracket(table.temperatures, kT)
-    node = fraction <= 0.5 ? lower : upper
+    node = ion_temperature_node(table, kT)
     equilibrium = view(table.equilibrium, :, node)
     displacement = similar(fractions, z)
     modes = similar(fractions, z)
@@ -307,6 +335,11 @@ function evolve_ions!(fractions, table::IonBalanceTable, kT, tau, kT_init)
             equilibrium_fraction(table, kT_init, charge + 1)
         displacement[charge] = initial - equilibrium[charge + 1]
     end
+    return propagate_ion_modes!(fractions, table, node, tau, equilibrium, displacement, modes)
+end
+
+function propagate_ion_modes!(fractions, table::IonBalanceTable, node, tau, equilibrium, displacement, modes)
+    z = length(fractions) - 1
     for mode in 1:z
         amplitude = sum(charge -> table.left[(mode - 1) * z + charge, node] * displacement[charge], 1:z)
         modes[mode] = amplitude * nei_mode_decay(table.rates[mode, node], tau)

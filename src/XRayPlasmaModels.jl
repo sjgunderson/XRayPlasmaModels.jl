@@ -14,11 +14,15 @@ export Nei, Vnei, Vvnei, Bnei, Bvnei, Bvvnei
 export Rnei, Vrnei, Vvrnei, Brnei, Bvrnei, Bvvrnei
 export Gnei, Vgnei, Vvgnei, Bgnei, Bvgnei, Bvvgnei
 export Pshock, Vpshock, Vvpshock, Bpshock, Bvpshock, Bvvpshock
+export Npshock, Vnpshock, Vvnpshock, Bnpshock, Bvnpshock, Bvvnpshock
+export Sedov, Vsedov, Vvsedov, Bsedov, Bvsedov, Bvvsedov
 export Equil, Vequil, Bequil, Bvequil
 export nei, nei!, vnei, vvnei, bnei, bvnei, bvvnei
 export rnei, rnei!, vrnei, vvrnei, brnei, bvrnei, bvvrnei
 export gnei, gnei!, vgnei, vvgnei, bgnei, bvgnei, bvvgnei
 export pshock, pshock!, vpshock, vvpshock, bpshock, bvpshock, bvvpshock
+export npshock, npshock!, vnpshock, vvnpshock, bnpshock, bvnpshock, bvvnpshock
+export sedov, sedov!, vsedov, vvsedov, bsedov, bvsedov, bvvsedov
 export equil, equil!, vequil, bequil, bvequil
 export Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem
 export Cempow, Vcempow, Bcempow, Bvcempow
@@ -39,6 +43,7 @@ include("atomdb.jl")
 include("broadening.jl")
 include("apec.jl")
 include("nei.jl")
+include("nei_shocks.jl")
 include("spectrum_cache.jl")
 include("dem.jl")
 include("cooling.jl")

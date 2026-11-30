@@ -2,9 +2,12 @@ import XRayPlasmaModels: Nei, Vnei, Vvnei, Bnei, Bvnei, Bvvnei,
     Rnei, Vrnei, Vvrnei, Brnei, Bvrnei, Bvvrnei,
     Gnei, Vgnei, Vvgnei, Bgnei, Bvgnei, Bvvgnei,
     Pshock, Vpshock, Vvpshock, Bpshock, Bvpshock, Bvvpshock,
+    Npshock, Vnpshock, Vvnpshock, Bnpshock, Bvnpshock, Bvvnpshock,
+    Sedov, Vsedov, Vvsedov, Bsedov, Bvsedov, Bvvsedov,
     Equil, Vequil, Bequil, Bvequil
 using XRayPlasmaModels: NEI_VARIANTS, nei_abundance_names, nei_abundances, nei_options,
-    evaluate_nei!, nei_velocity_option, pshock_ages, require_nei
+    evaluate_nei!, nei_velocity_option, pshock_ages, require_nei,
+    NpshockHistory, SedovHistory, require_sedov
 
 abstract type AbstractNEIModel{T} <: AbstractSpectralModel{T,Additive} end
 
@@ -17,6 +20,8 @@ const NEI_HISTORY_FIELDS = (
     recombining = (:kT_init, :tau),
     generalized = (:tau, :kT_ave),
     plane_shock = (:tau_low, :tau_high),
+    nonuniform_shock = (:kT_e, :tau_low, :tau_high),
+    sedov = (:kT_e, :tau),
     equilibrium = (),
 )
 
@@ -71,6 +76,24 @@ for (_, constructor, model, family, mode, broadened) in NEI_VARIANTS
         @eval function $constructor(db::AtomDB; K = 1.0, kT = 1.0, tau_low = 0.0, tau_high = 1e11,
                 thermal_broadening::Bool = $broadened, options...)
             history = (fit_parameter(tau_low, 0.0, 5e13, true), fit_parameter(tau_high, 1e8, 5e13, false))
+            return nei_model($model, db, K, kT, history, $kind, $broadened; thermal_broadening, options...)
+        end
+    elseif family === :nonuniform_shock
+        @eval function nei_history(model::$model)
+            return NpshockHistory(model.kT_e, model.tau_low, model.tau_high), nothing, model.kT
+        end
+        @eval function $constructor(db::AtomDB; K = 1.0, kT = 1.0, kT_e = 0.5,
+                tau_low = 0.0, tau_high = 1e11, thermal_broadening::Bool = $broadened, options...)
+            history = (fit_parameter(kT_e, 0.01, 79.9, false), fit_parameter(tau_low, 0.0, 5e13, true),
+                fit_parameter(tau_high, 1e8, 5e13, false))
+            return nei_model($model, db, K, kT, history, $kind, $broadened; thermal_broadening, options...)
+        end
+    elseif family === :sedov
+        @eval nei_history(model::$model) = (SedovHistory(model.kT_e, model.tau), nothing, model.kT)
+        @eval function $constructor(db::AtomDB; K = 1.0, kT = 1.0, kT_e = 0.5, tau = 1e11,
+                thermal_broadening::Bool = $broadened, options...)
+            require_sedov(require_nei(db))
+            history = (fit_parameter(kT_e, 0.01, 79.9, false), fit_parameter(tau, 1e8, 5e13, false))
             return nei_model($model, db, K, kT, history, $kind, $broadened; thermal_broadening, options...)
         end
     else

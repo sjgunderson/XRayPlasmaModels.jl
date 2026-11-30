@@ -75,11 +75,12 @@ struct AtomDB{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     nei::Union{Nothing,NEIData{C,E,F}}
 
     function AtomDB{C,E,F}(cie_files::Union{Nothing,Tuple{AbstractString,AbstractString}};
-            constants::Symbol = DEFAULT_CONSTANTS_PRESET, nei = nothing, eigenfile = nothing) where {C,E,F}
+            constants::Symbol = DEFAULT_CONSTANTS_PRESET, nei = nothing, eigenfile = nothing,
+            sedovfile = nothing) where {C,E,F}
         all(isconcretetype, (C, E, F)) ||
             throw(ArgumentError("AtomDB storage types must be concrete floating-point types"))
         physical = plasma_constants(constants)
-        nei_data = load_nei_data(NEIData{C,E,F}, nei, eigenfile)
+        nei_data = load_nei_data(NEIData{C,E,F}, nei, eigenfile; sedovfile)
         if isnothing(cie_files)
             isnothing(nei_data) && throw(ArgumentError("Supply CIE or NEI AtomDB files"))
             linepath, cocopath = "", ""
@@ -123,7 +124,8 @@ end
 Open CIE and/or NEI emissivity tables. With a prefix and an eigenvector file,
 look for CIE and NEI tables under the same prefix. Use `nei` to supply a
 different NEI prefix or a tuple of explicit NEI line and continuum paths.
-Temperature slices and ion eigensystems are loaded on demand.
+Temperature slices and ion eigensystems are loaded on demand. Supply the
+XSPEC `sedov.fits` profile as `sedovfile` to enable the Sedov models.
 """
 load(db_type::Type{<:AtomDB}, args...; options...) = db_type(args...; options...)
 

@@ -21,6 +21,14 @@ struct IonBalanceTable
     right::Matrix{Float64}
 end
 
+struct SedovProfile
+    emission_measure::Vector{Float64}
+    zeta::Vector{Float64}
+    density::Vector{Float64}
+    temperature::Vector{Float64}
+    ionization_coordinate::Vector{Float64}
+end
+
 struct NEIData{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     linefile::String
     continuumfile::String
@@ -31,12 +39,14 @@ struct NEIData{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     eigen_hdus::Dict{Int,HDU{Bintable}}
     slices::Vector{Union{Nothing,NEITemperatureSlice{C,E,F}}}
     balances::Vector{Union{Nothing,IonBalanceTable}}
+    sedov::Union{Nothing,SedovProfile}
     cache_lock::ReentrantLock
 end
 
-function load_nei_data(::Type{NEIData{C,E,F}}, nei, eigenfile) where {C,E,F}
+function load_nei_data(::Type{NEIData{C,E,F}}, nei, eigenfile; sedovfile = nothing) where {C,E,F}
     if isnothing(nei)
         isnothing(eigenfile) || throw(ArgumentError("Supply an NEI prefix or emissivity paths with eigenfile"))
+        isnothing(sedovfile) || throw(ArgumentError("The Sedov profile requires NEI emissivity files"))
         return nothing
     end
     eigenfile isa AbstractString || throw(ArgumentError("NEI models require an eigenvector FITS file"))
@@ -49,8 +59,38 @@ function load_nei_data(::Type{NEIData{C,E,F}}, nei, eigenfile) where {C,E,F}
     eigen_hdus = read_eigen_index(eigenpath)
     slices = Vector{Union{Nothing,NEITemperatureSlice{C,E,F}}}(nothing, length(temperatures))
     balances = Vector{Union{Nothing,IonBalanceTable}}(nothing, length(ELEMENT_NAMES))
+    sedov = isnothing(sedovfile) ? nothing : read_sedov_profile(sedovfile)
     return NEIData{C,E,F}(linepath, continuum_path, eigenpath, temperatures, lines, continua, eigen_hdus,
-        slices, balances, ReentrantLock())
+        slices, balances, sedov, ReentrantLock())
+end
+
+function read_sedov_profile(path::AbstractString)
+    hdu = read_atomdb_hdus(abspath(path))["SEDOV"]
+    data = hdu.data
+    ismissing(data) && throw(ArgumentError("Empty Sedov profile in $path"))
+    em, zeta, density, pressure, age = map(("EM", "ZETA", "RHO", "P", "G")) do name
+        Float64.(atomdb_column(data, hdu.cards, name))
+    end
+    columns = (em, zeta, density, pressure, age)
+    if length(em) < 2 || !all(column -> length(column) == length(em) && all(isfinite, column), columns)
+        throw(ArgumentError("Invalid Sedov profile columns in $path"))
+    end
+    if !all(column -> all(>=(0), column), (density, pressure, zeta))
+        throw(ArgumentError("Negative Sedov density, pressure, or zeta in $path"))
+    end
+    # The zero-density origin of the similarity solution has no finite P/RHO.
+    valid = findall(i -> density[i] > 0 && pressure[i] > 0 && zeta[i] > 0, eachindex(em))
+    if length(valid) < 2 || last(valid) - first(valid) + 1 != length(valid)
+        throw(ArgumentError("Sedov profile needs a continuous interval of positive density, pressure, and zeta"))
+    end
+    rows = first(valid):last(valid)
+    em, zeta, density, pressure, age = map(column -> column[rows], columns)
+    for grid in (em, density, age)
+        if first(grid) == last(grid) || !(issorted(grid) || issorted(grid; rev = true))
+            throw(ArgumentError("Sedov emission measure, density, and ionization grids must be monotonic in $path"))
+        end
+    end
+    return SedovProfile(em, zeta, density, pressure ./ density, age)
 end
 
 # AtomDB numbers charge stages from neutral (1) through fully stripped (Z+1).
