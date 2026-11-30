@@ -165,7 +165,7 @@ function read_atomdb_hdus(path)
             # FITSFiles 0.3.2 interprets a legal one-axis TDIM '(n)' as a
             # scalar rather than a tuple. Retry with normalized TDIM values.
             if !(error isa MethodError && error.f === convert &&
-                    error.args[1] === Tuple && error.args[2] isa Integer)
+                    error.args[1] === Union{Nothing,Tuple} && error.args[2] isa Integer)
                 rethrow()
             end
             seekstart(io)
