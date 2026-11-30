@@ -128,6 +128,24 @@ Element and velocity parameters start frozen when supplied as numbers. Pass a
 The direct `vvapec` and `bvvapec` functions accept `K` for potassium and
 `norm` for normalization.
 
+## Experimental resonance scattering
+
+`rsapec` and `Rsapec` evaluate the tied-abundance APEC prototype with thermal
+broadening and resonance scattering out of the beam. Set `rs_column` in units
+of 10²² cm⁻² and `velocity` in km/s. For a positive column, use the
+[reprocessed AtomDB CIE tables](https://www.atomdb.org/download.php) with
+oscillator strengths and supply the matching equilibrium ion fractions:
+
+```julia
+db = XRayPlasmaModels.load(AtomDB, "/path/to/apec_v3.1.3";
+    cie_eigenfile = "/path/to/eigen_v3.1.0.fits")
+flux = rsapec(edges, db; kT = 0.65, velocity = 120.0, rs_column = 0.01, norm = 1e-3)
+```
+
+A combined CIE and NEI database can use its existing `eigenfile`. The
+[validation notebook](benchmarks/rsapec_validation.ipynb) compares the provisional
+profile and spectrum with native XSPEC.
+
 ## NEI plasma models
 
 The AtomDB NEI implementation supports ionization from neutral metals (`nei`),

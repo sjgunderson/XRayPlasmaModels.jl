@@ -2,8 +2,8 @@ module XRayPlasmaModelsSpectralFittingExt
 
 using XRayPlasmaModels: AtomDB, ApecOptions, ELEMENT_NAMES, VAPEC_NAMES, apec_options,
     element_parameters, evaluate_cie!, tied_abundances, partial_abundances, line_search_temperature,
-    SpectrumCache, spectrum_cache, VAPEC_INDEX, DEM_INDEX
-import XRayPlasmaModels: Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
+    SpectrumCache, spectrum_cache, VAPEC_INDEX, DEM_INDEX, evaluate_rsapec!
+import XRayPlasmaModels: Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec, Rsapec
 import XRayPlasmaModels: find_lines, line_model_state, cache_value, cache_constant
 using SpectralFitting: AbstractSpectralModel, Additive, FitParam
 import SpectralFitting
@@ -31,6 +31,17 @@ for (name, abundance_names, broadened) in (
     end
 end
 
+struct RsapecModel{T,D<:AtomDB} <: AbstractApecModel{T}
+    db::D
+    options::ApecOptions
+    K::T
+    kT::T
+    abundance::T
+    redshift::T
+    velocity::T
+    rs_column::T
+end
+
 function Apec(db::AtomDB; K = 1.0, kT = 1.0, abundance = 1.0, redshift = 0.0,
         abundance_table = :angr, trace_abundance = 1.0, thermal_broadening::Bool = false,
         cache_spectra::Bool = true)
@@ -48,6 +59,14 @@ function Bapec(db::AtomDB; K = 1.0, kT = 1.0, abundance = 1.0, redshift = 0.0, v
     return BapecModel(db, options, cache, common_parameters(K, kT, (0.008, 64.0))...,
         fit_parameter(abundance, 0.0, 5.0, true), fit_parameter(redshift, -0.999, 10.0, true),
         fit_parameter(velocity, 0.0, 1e6, true))
+end
+
+function Rsapec(db::AtomDB; K = 1.0, kT = 1.0, abundance = 1.0, redshift = 0.0, velocity = 0.0,
+        rs_column = 0.0, abundance_table = :angr, trace_abundance = 1.0)
+    options = apec_options(abundance_table, trace_abundance, true)
+    return RsapecModel(db, options, common_parameters(K, kT, (0.008, 64.0))...,
+        fit_parameter(abundance, 0.0, 5.0, true), fit_parameter(redshift, -0.999, 10.0, true),
+        fit_parameter(velocity, 0.0, 1e6, true), fit_parameter(rs_column, 0.0, 1e4, true))
 end
 
 function Vapec(db::AtomDB; K = 1.0, kT = 6.5, redshift = 0.0, abundance_table = :angr,
@@ -104,7 +123,8 @@ function fit_parameter(param::FitParam, _lower_limit, _upper_limit, _frozen)
         lower_limit = param.lower_limit, upper_limit = param.upper_limit, frozen = param.frozen)
 end
 
-model_abundances(model::Union{ApecModel,BapecModel}) = tied_abundances(model.abundance, model.options.trace)
+model_abundances(model::Union{ApecModel,BapecModel,RsapecModel}) =
+    tied_abundances(model.abundance, model.options.trace)
 
 function model_abundances(model::Union{VapecModel,BvapecModel})
     values = map(name -> getfield(model, name), VAPEC_NAMES)
@@ -135,6 +155,11 @@ function SpectralFitting.invoke!(output, edges, model::AbstractApecModel)
     # SpectralFitting applies K when invoking an additive model.
     return evaluate_cie!(output, edges, model.db, model_abundances(model), model.options, model.kT;
         redshift = model.redshift, velocity = model_velocity(model), cache = model.cache)
+end
+
+function SpectralFitting.invoke!(output, edges, model::RsapecModel)
+    return evaluate_rsapec!(output, edges, model.db, model_abundances(model), model.options, model.kT;
+        redshift = model.redshift, velocity = model.velocity, rs_column = model.rs_column)
 end
 
 include("nei.jl")
