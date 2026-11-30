@@ -58,6 +58,8 @@ normalization. Pass `constants=:legacy` to reproduce the original values.
 struct AtomDB{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     linefile::String
     cocofile::String
+    line_hdus::Vector{HDU{Bintable}}
+    continuum_hdus::Vector{HDU{Bintable}}
     temperatures::Vector{Float64}
     slices::Vector{Union{Nothing,TemperatureSlice{C,E,F}}}
     line_lists::Vector{Union{Nothing,Lines{E,F}}}
@@ -73,16 +75,16 @@ struct AtomDB{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
             throw(ArgumentError("AtomDB storage types must be concrete floating-point types"))
         physical = plasma_constants(constants)
         linepath, cocopath = abspath(linefile), abspath(cocofile)
-        line_temperatures = read_temperatures(linepath, "Nline")
-        continuum_temperatures = read_temperatures(cocopath, "NCont")
+        line_temperatures, line_hdus = read_atomdb_index(linepath, "Nline")
+        continuum_temperatures, continuum_hdus = read_atomdb_index(cocopath, "NCont")
         line_temperatures == continuum_temperatures ||
             throw(ArgumentError("AtomDB line and continuum files have different temperature grids"))
         slices = Vector{Union{Nothing,TemperatureSlice{C,E,F}}}(nothing, length(line_temperatures))
         line_lists = Vector{Union{Nothing,Lines{E,F}}}(nothing, length(line_temperatures))
         line_ids = Vector{Union{Nothing,Vector{LineID}}}(nothing, length(line_temperatures))
         bolometric = Vector{Union{Nothing,NTuple{30,Float64}}}(nothing, length(line_temperatures))
-        return new{C,E,F}(linepath, cocopath, line_temperatures, slices, line_lists, line_ids,
-            bolometric, copy(bolometric), physical, ReentrantLock())
+        return new{C,E,F}(linepath, cocopath, line_hdus, continuum_hdus, line_temperatures,
+            slices, line_lists, line_ids, bolometric, copy(bolometric), physical, ReentrantLock())
     end
 end
 
@@ -111,25 +113,47 @@ load(db_type::Type{<:AtomDB}, linefile::AbstractString, cocofile::AbstractString
         constants::Symbol = DEFAULT_CONSTANTS_PRESET) =
     db_type(linefile, cocofile; constants)
 
-function read_temperatures(path, count_column)
-    isfile(path) || throw(ArgumentError("AtomDB file does not exist: $path"))
-    return FITS(path, "r") do fits
-        parameters = fits["PARAMETERS"]
-        temperatures = Float64.(read(parameters, "kT"; case_sensitive = false))
-        counts = read(parameters, count_column; case_sensitive = false)
-        if isempty(temperatures) || !all(t -> isfinite(t) && t > 0, temperatures) ||
-                !all(i -> temperatures[i] > temperatures[i - 1], 2:length(temperatures)) ||
-                length(fits) != length(temperatures) + 2 || any(<(0), counts)
-            throw(ArgumentError("Invalid AtomDB temperature table in $path"))
-        end
-        return temperatures
+function atomdb_column(data, cards, name)
+    normalized_name = uppercase(name)
+    index = findfirst(key -> uppercase(String(key)) == normalized_name, keys(data))
+    isnothing(index) && throw(KeyError(name))
+    column = data[index]
+    # Apply explicit FITS scaling while preserving unscaled integer columns.
+    offset = get(cards, "TZERO$index", 0)
+    scale = get(cards, "TSCAL$index", 1)
+    iszero(offset) && isone(scale) && return column
+    if column isa AbstractVector{<:AbstractVector}
+        return map(row -> scale .* row .+ offset, column)
     end
+    return scale .* column .+ offset
 end
 
-function read_lines(path, index, line_type::Type{<:Lines}, constants::PlasmaConstants)
-    return FITS(path, "r") do fits
-        read_lines(fits, path, index, line_type, constants)
+function read_atomdb_index(path, count_column)
+    isfile(path) || throw(ArgumentError("AtomDB file does not exist: $path"))
+    # FITSFiles indexes headers on an IOStream and defers reading table data.
+    hdus = open(path, "r") do io
+        fits(io; scale = false)
     end
+    parameters = hdus["PARAMETERS"]
+    data = parameters.data
+    ismissing(data) && throw(ArgumentError("Invalid AtomDB temperature table in $path"))
+    temperatures = Float64.(atomdb_column(data, parameters.cards, "kT"))
+    counts = atomdb_column(data, parameters.cards, count_column)
+    if isempty(temperatures) || !all(t -> isfinite(t) && t > 0, temperatures) ||
+            !all(i -> temperatures[i] > temperatures[i - 1], 2:length(temperatures)) ||
+            length(hdus) != length(temperatures) + 2 || any(<(0), counts)
+        throw(ArgumentError("Invalid AtomDB temperature table in $path"))
+    end
+
+    by_version = Dict{Int,HDU{Bintable}}()
+    for hdu in hdus
+        if hdu isa HDU{Bintable} && uppercase(rstrip(get(hdu.cards, "EXTNAME", ""))) == "EMISSIVITY"
+            by_version[get(hdu.cards, "EXTVER", 1)] = hdu
+        end
+    end
+    all(i -> haskey(by_version, i), eachindex(temperatures)) ||
+        throw(ArgumentError("Invalid AtomDB EMISSIVITY extensions in $path"))
+    return temperatures, [by_version[i] for i in eachindex(temperatures)]
 end
 
 function ordered_line_energies(wavelengths, constants::PlasmaConstants)
@@ -137,11 +161,13 @@ function ordered_line_energies(wavelengths, constants::PlasmaConstants)
     return energies, sortperm(energies)
 end
 
-function read_lines(fits, path, index, ::Type{Lines{E,F}}, constants::PlasmaConstants) where {E,F}
-    hdu = fits["EMISSIVITY", index]
-    wavelength = read(hdu, "Lambda"; case_sensitive = false)
-    emissivities = read(hdu, "Epsilon"; case_sensitive = false)
-    elements = read(hdu, "Element"; case_sensitive = false)
+function read_lines(hdu::HDU{Bintable}, path, index, ::Type{Lines{E,F}},
+        constants::PlasmaConstants) where {E,F}
+    data = hdu.data
+    ismissing(data) && return Lines{E,F}(E[], F[], UInt8[])
+    wavelength = atomdb_column(data, hdu.cards, "Lambda")
+    emissivities = atomdb_column(data, hdu.cards, "Epsilon")
+    elements = atomdb_column(data, hdu.cards, "Element")
     if !all(x -> isfinite(x) && x > 0, wavelength) ||
             !all(f -> isfinite(f) && f >= 0, emissivities) ||
             !all(z -> 1 <= z <= 30, elements)
@@ -153,33 +179,35 @@ function read_lines(fits, path, index, ::Type{Lines{E,F}}, constants::PlasmaCons
     return Lines{E,F}(E.(view(energies, order)), F.(emissivities[order]), UInt8.(elements[order]))
 end
 
-# FITSIO returns a vector of row vectors for variable-length columns, and
-# a numeric array for fixed-width columns (including scalar-width columns).
+# FITSFiles stores variable-length records as vectors and fixed-width
+# records along the first dimension.
 continuum_rows(column::AbstractVector{<:AbstractVector}, _nrows) = column
-continuum_rows(column::AbstractArray{<:Real}, nrows) = eachcol(reshape(column, :, nrows))
+continuum_rows(column::AbstractArray{<:Real}, nrows) = eachrow(reshape(column, nrows, :))
 
-function read_continua(fits, path, index, ::Type{T}) where {T<:AbstractFloat}
-    hdu = fits["EMISSIVITY", index]
-    elements = read(hdu, "Z"; case_sensitive = false)
-    ions = read(hdu, "rmJ"; case_sensitive = false)
+function read_continua(hdu::HDU{Bintable}, path, index, ::Type{T}) where {T<:AbstractFloat}
+    continua = Tuple{Int,Continuum{T}}[]
+    data = hdu.data
+    ismissing(data) && return continua
+    elements = atomdb_column(data, hdu.cards, "Z")
+    ions = atomdb_column(data, hdu.cards, "rmJ")
     if !all(iszero, ions) || !all(z -> 1 <= z <= 30, elements) || !allunique(elements)
         throw(ArgumentError("Expected one CIE continuum row per element at temperature index $index in $path"))
     end
-    continua = Tuple{Int,Continuum{T}}[]
     isempty(elements) && return continua
     for (count_column, energy_column, density_column) in (
             ("N_Cont", "E_Cont", "Continuum"), ("N_Pseudo", "E_Pseudo", "Pseudo"))
-        counts = read(hdu, count_column; case_sensitive = false)
-        energies = continuum_rows(read(hdu, energy_column; case_sensitive = false), length(elements))
-        densities = continuum_rows(read(hdu, density_column; case_sensitive = false), length(elements))
+        counts = atomdb_column(data, hdu.cards, count_column)
+        energies = continuum_rows(atomdb_column(data, hdu.cards, energy_column), length(elements))
+        densities = continuum_rows(atomdb_column(data, hdu.cards, density_column), length(elements))
         for i in eachindex(elements)
             n = counts[i]
             energy_row, density_row = energies[i], densities[i]
-            if !(0 <= n <= length(energy_row) && n <= length(density_row))
+            if !(isinteger(n) && 0 <= n <= length(energy_row) && n <= length(density_row))
                 throw(ArgumentError("Invalid $count_column for Z=$(elements[i]) at temperature index $index in $path: " *
                     "declared $n points, found $(length(energy_row)) energies and $(length(density_row)) emissivities"))
             end
             iszero(n) && continue
+            n = Int(n)
             e = Vector{T}(view(energy_row, 1:n))
             f = Vector{T}(view(density_row, 1:n))
             if !all(x -> isfinite(x) && x > 0, e) ||
@@ -197,7 +225,7 @@ function temperature_lines(db::AtomDB{C,E,F}, index::Int) where {C,E,F}
     return lock(db.cache_lock) do
         lines = db.line_lists[index]
         if isnothing(lines)
-            lines = read_lines(db.linefile, index, Lines{E,F}, db.constants)
+            lines = read_lines(db.line_hdus[index], db.linefile, index, Lines{E,F}, db.constants)
             db.line_lists[index] = lines
         end
         return lines::Lines{E,F}
@@ -217,20 +245,15 @@ end
 
 function load_temperature_slices!(db::AtomDB{C,E,F}, indices) where {C,E,F}
     return lock(db.cache_lock) do
-        any(i -> isnothing(db.slices[i]), indices) || return nothing
-        FITS(db.linefile, "r") do linefile
-            FITS(db.cocofile, "r") do cocofile
-                for i in indices
-                    isnothing(db.slices[i]) || continue
-                    lines = db.line_lists[i]
-                    if isnothing(lines)
-                        lines = read_lines(linefile, db.linefile, i, Lines{E,F}, db.constants)
-                        db.line_lists[i] = lines
-                    end
-                    continua = read_continua(cocofile, db.cocofile, i, C)
-                    db.slices[i] = TemperatureSlice(continua, lines)
-                end
+        for i in indices
+            isnothing(db.slices[i]) || continue
+            lines = db.line_lists[i]
+            if isnothing(lines)
+                lines = read_lines(db.line_hdus[i], db.linefile, i, Lines{E,F}, db.constants)
+                db.line_lists[i] = lines
             end
+            continua = read_continua(db.continuum_hdus[i], db.cocofile, i, C)
+            db.slices[i] = TemperatureSlice(continua, lines)
         end
         return nothing
     end

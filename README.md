@@ -60,7 +60,7 @@ flux = invokemodel(edges, model)
 
 For `Apec(db)`, abundance and redshift start frozen. Use `FitParam` for custom
 bounds or to thaw a parameter. The adapter supports SpectralFitting 0.7.3 and
-0.7.4. The models use FITSIO.jl to read the tables and run without an XSPEC
+0.7.4. The models use FITSFiles.jl to read the tables and run without an XSPEC
 runtime dependency.
 
 Fit-ready models cache AtomDB spectra on the current energy grid once the grid,
@@ -264,8 +264,9 @@ properties and Einstein A values require separate AtomDB atomic data files.
 
 Run `julia --project -e 'using Pkg; Pkg.instantiate(); Pkg.test()'` to check the
 FITS loader, binning, interpolation, redshift, and abundance scaling against
-synthetic tables. In an environment with Plasma and SpectralFitting installed,
+synthetic tables. In an environment with Plasma, SpectralFitting, and FITSIO installed,
 run `julia test/spectralfitting.jl` to check the additive model interface.
+The tests use FITSIO to write the synthetic tables.
 
 For a direct comparison, run `julia test/xspec_parity.jl /path/to/apec_v3.0.9`
 in an environment with Plasma and `LibXSPEC_jll` installed. The comparison pins

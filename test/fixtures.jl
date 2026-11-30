@@ -1,11 +1,12 @@
 using FITSIO: FITS
 
 function write_test_apec(prefix; continuum_temperatures = Float32[1, 3], variable_continuum = false,
-        wavelengths = Float32[4, 2, 1])
+        wavelengths = Float32[4, 2, 1], extension_order = (1, 2))
     temperatures = Float32[1, 3]
     FITS(prefix * "_line.fits", "w") do fits
         write(fits, ["kT", "Nline"], Any[temperatures, Int32[3, 3]]; name = "PARAMETERS")
-        for (index, scale) in enumerate(Float32[1, 3])
+        for index in extension_order
+            scale = temperatures[index]
             write(fits, ["Lambda", "Epsilon", "Element", "Ion", "UpperLev", "LowerLev"],
                 Any[wavelengths, scale .* Float32[2, 3, 5], Int32[1, 26, 11],
                     Int32[1, 17, 11], Int32[2, 5, 3], Int32[1, 1, 1]];
@@ -14,7 +15,8 @@ function write_test_apec(prefix; continuum_temperatures = Float32[1, 3], variabl
     end
     FITS(prefix * "_coco.fits", "w") do fits
         write(fits, ["kT", "NCont"], Any[continuum_temperatures, Int32[3, 3]]; name = "PARAMETERS")
-        for (index, scale) in enumerate(Float32[1, 3])
+        for index in extension_order
+            scale = temperatures[index]
             # The CIE rows are H, Fe, and Na.
             if variable_continuum
                 continuum_energy = [Float32[1, 14], Float32[1, 7, 14], Float32[]]

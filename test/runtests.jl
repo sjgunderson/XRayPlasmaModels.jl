@@ -50,13 +50,16 @@ include("fixtures.jl")
     end
 end
 
-@testset "Variable-length AtomDB continuum rows" begin
+@testset "Variable-length continuum rows and extension ordering" begin
     mktempdir() do dir
         fixed = AtomDB(write_test_apec(joinpath(dir, "fixed")))
         variable = AtomDB(write_test_apec(joinpath(dir, "variable"); variable_continuum = true))
+        reordered = AtomDB(write_test_apec(joinpath(dir, "reordered");
+            variable_continuum = true, extension_order = (2, 1)))
         edges = [1.0, 4.0, 8.0, 13.0]
         for kT in (1.0, 2.0, 3.0), abundance in (0.0, 1.0)
             @test isapprox(apec(edges, variable; kT, abundance), apec(edges, fixed; kT, abundance))
+            @test apec(edges, reordered; kT, abundance) == apec(edges, variable; kT, abundance)
         end
     end
 end

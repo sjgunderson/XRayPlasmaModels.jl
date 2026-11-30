@@ -3,7 +3,7 @@ uuid = "a497fba4-8e4a-4d48-a255-821d663a9d7a"
 version = "0.1.0"
 
 [deps]
-FITSIO = "525bcba6-941b-5504-bd06-fd0dc1a4d2eb"
+FITSFiles = "358a0a88-3548-4ad6-b652-8bdbf64af8e5"
 PhysicalConstants = "5ad8b20f-a522-5ce9-bfc9-ddf1d5bda6ab"
 SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
@@ -15,6 +15,7 @@ SpectralFitting = "f2c56810-742e-4b72-8bf4-27af3bb81a12"
 PlasmaSpectralFittingExt = "SpectralFitting"
 
 [compat]
+FITSFiles = "0.3.2"
 FITSIO = "0.17"
 PhysicalConstants = "0.2.5"
 SpecialFunctions = "2"
@@ -23,7 +24,8 @@ Unitful = "1"
 julia = "1.10"
 
 [extras]
+FITSIO = "525bcba6-941b-5504-bd06-fd0dc1a4d2eb"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test"]
+test = ["FITSIO", "Test"]
