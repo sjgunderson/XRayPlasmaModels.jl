@@ -62,7 +62,7 @@ jobs:
                 gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=failure \
                   -f context="NEI $test $i: ${diagnostic:0:85}" \
                   -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-              done < <(grep -aE 'ERROR:|LoadError:|UndefVarError:|MethodError:|ArgumentError:|SystemError:|Test Failed|Error During Test|Expression:|Evaluated:|in expression starting at|^ *\[[0-9]+\] |^    @ ' "$log" | sed -E 's|/home/runner/work/XRayPlasmaModels.jl/XRayPlasmaModels.jl/||g; s|/home/runner/.julia/packages/||g' | head -32 | LC_ALL=C tr -cd '\11\12\40-\176')
+              done < <(grep -aE 'ERROR:|LoadError:|UndefVarError:|MethodError:|ArgumentError:|SystemError:|BoundsError:|DimensionMismatch:|KeyError:|Test Failed|Error During Test|Expression:|Evaluated:|in expression starting at|^ *\[[0-9]+\] |^    @ ' "$log" | sed -E 's|/home/runner/work/XRayPlasmaModels.jl/XRayPlasmaModels.jl/||g; s|/home/runner/.julia/packages/||g' | head -32 | LC_ALL=C tr -cd '\11\12\40-\176')
             done
           fi
           gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" \

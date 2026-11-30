@@ -175,7 +175,7 @@ end
     lines = Plasma.Lines([5.0], Float32[2.0], UInt8[26])
     out = zeros(4)
     Plasma.add_broadened_lines!(out, [0.0, 4.5, 5.0, 5.5, 10.0], lines,
-        ntuple(_ -> 1.0, 30), 1.0, ntuple(_ -> 0.1, 30))
+        ntuple(_ -> 1.0, 30), ntuple(_ -> 0.1, 30), nothing)
     @test isapprox(out, [0.3173105078629141, 0.6826894921370859, 0.6826894921370859, 0.3173105078629141])
 end
 
@@ -183,5 +183,4 @@ include("constants.jl")
 include("dem.jl")
 include("cooling.jl")
 include("line_search.jl")
-
 include("nei.jl")
