@@ -12,9 +12,13 @@ export Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
 export apec, apec!, bapec, vapec, vvapec, bvapec, bvvapec
 export Nei, Vnei, Vvnei, Bnei, Bvnei, Bvvnei
 export Rnei, Vrnei, Vvrnei, Brnei, Bvrnei, Bvvrnei
+export Gnei, Vgnei, Vvgnei, Bgnei, Bvgnei, Bvvgnei
+export Pshock, Vpshock, Vvpshock, Bpshock, Bvpshock, Bvvpshock
 export Equil, Vequil, Bequil, Bvequil
 export nei, nei!, vnei, vvnei, bnei, bvnei, bvvnei
 export rnei, rnei!, vrnei, vvrnei, brnei, bvrnei, bvvrnei
+export gnei, gnei!, vgnei, vvgnei, bgnei, bvgnei, bvvgnei
+export pshock, pshock!, vpshock, vvpshock, bpshock, bvpshock, bvvpshock
 export equil, equil!, vequil, bequil, bvequil
 export Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem
 export Cempow, Vcempow, Bcempow, Bvcempow

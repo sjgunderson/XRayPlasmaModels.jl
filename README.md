@@ -131,8 +131,9 @@ The direct `vvapec` and `bvvapec` functions accept `K` for potassium and
 ## NEI plasma models
 
 The AtomDB NEI implementation supports ionization from neutral metals (`nei`),
-evolution from an initial equilibrium (`rnei`), and equilibrium synthesis with
-the ion-resolved tables (`equil`). Load the AtomDB 3.x NEI emissivity pair
+evolution from an initial equilibrium (`rnei`), generalized ionization (`gnei`),
+plane-parallel shocks (`pshock`), and equilibrium synthesis (`equil`).
+Load the AtomDB 3.x NEI emissivity pair
 (`*_nei_line.fits`, `*_nei_comp.fits`) and an uncompressed eigenvector FITS
 file from the corresponding AtomDB/XSPEC data release.
 
@@ -149,18 +150,21 @@ The two emissivity sets have separate lazy caches.
 
 Temperatures are in keV and `tau` is the electron-density-integrated age
 in s cm⁻³. Direct evaluations take `norm`, and SpectralFitting constructors
-take `K`. The `nei!`, `rnei!`, and `equil!` forms write into a supplied output
-vector.
+take `K`. The base evaluators also have in-place forms such as `gnei!` and
+`pshock!` that write into a supplied output vector.
 
 | Family | Standalone evaluators | SpectralFitting constructors |
 | --- | --- | --- |
 | Ionizing | `nei`, `vnei`, `vvnei`, `bnei`, `bvnei`, `bvvnei` | `Nei`, `Vnei`, `Vvnei`, `Bnei`, `Bvnei`, `Bvvnei` |
 | Recombining | `rnei`, `vrnei`, `vvrnei`, `brnei`, `bvrnei`, `bvvrnei` | `Rnei`, `Vrnei`, `Vvrnei`, `Brnei`, `Bvrnei`, `Bvvrnei` |
+| Generalized ionizing | `gnei`, `vgnei`, `vvgnei`, `bgnei`, `bvgnei`, `bvvgnei` | `Gnei`, `Vgnei`, `Vvgnei`, `Bgnei`, `Bvgnei`, `Bvvgnei` |
+| Plane-parallel shock | `pshock`, `vpshock`, `vvpshock`, `bpshock`, `bvpshock`, `bvvpshock` | `Pshock`, `Vpshock`, `Vvpshock`, `Bpshock`, `Bvpshock`, `Bvvpshock` |
 | Equilibrium | `equil`, `vequil`, `bequil`, `bvequil` | `Equil`, `Vequil`, `Bequil`, `Bvequil` |
 
 The base variants tie C, N, O, Ne, Mg, Si, S, Ar, Ca, Fe, and Ni to
 `abundance`. The `v` variants expose those elements and He independently.
-The `vnei` and `vrnei` families also expose `H`. Set `H=0` to omit hydrogen emission.
+The `vnei`, `vrnei`, `vgnei`, and `vpshock` variants also expose `H`.
+Set `H=0` to omit hydrogen emission.
 The `vv` variants expose all elements from H through Zn. Use `K_abundance` for
 potassium in SpectralFitting and `K` in standalone evaluations.
 `abundance_table` selects the reference table, and `trace_abundance` sets the
@@ -172,6 +176,22 @@ for velocity-only broadening.
 
 ```julia
 model = Bvrnei(db; kT=0.8, kT_init=3.0, Fe=FitParam(0.4), velocity=200.0)
+```
+
+For `Gnei`, `kT` selects the emissivities and `kT_ave` is the
+ionization-age-averaged temperature used for the charge-state calculation.
+The two temperatures are in keV. Setting them equal gives the same spectrum
+as `Nei` at the same `tau`.
+
+For `Pshock`, `tau_low` and `tau_high` bound the ionization ages in s cm⁻³.
+The model averages ion populations over that interval with uniform emission
+measure per unit age and uses a single `kT` for the emitted spectrum. Equal
+bounds give the single-age `Nei` spectrum. In SpectralFitting, `tau_low`
+defaults to zero and starts frozen, and `tau_high` defaults to `1e11`.
+
+```julia
+generalized = Gnei(db; kT=0.8, kT_ave=1.4, tau=3e10, K=1e-3)
+shock = Bvpshock(db; kT=0.8, tau_high=3e11, Fe=FitParam(0.4), velocity=200.0, K=1e-3)
 ```
 
 ## Multi-temperature models

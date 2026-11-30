@@ -17,6 +17,18 @@ const NEI_VARIANTS = (
     (:brnei, :Brnei, :BrneiModel, :recombining, :tied, true),
     (:bvrnei, :Bvrnei, :BvrneiModel, :recombining, :partial, true),
     (:bvvrnei, :Bvvrnei, :BvvrneiModel, :recombining, :full, true),
+    (:gnei, :Gnei, :GneiModel, :generalized, :tied, false),
+    (:vgnei, :Vgnei, :VgneiModel, :generalized, :partial, false),
+    (:vvgnei, :Vvgnei, :VvgneiModel, :generalized, :full, false),
+    (:bgnei, :Bgnei, :BgneiModel, :generalized, :tied, true),
+    (:bvgnei, :Bvgnei, :BvgneiModel, :generalized, :partial, true),
+    (:bvvgnei, :Bvvgnei, :BvvgneiModel, :generalized, :full, true),
+    (:pshock, :Pshock, :PshockModel, :plane_shock, :tied, false),
+    (:vpshock, :Vpshock, :VpshockModel, :plane_shock, :partial, false),
+    (:vvpshock, :Vvpshock, :VvpshockModel, :plane_shock, :full, false),
+    (:bpshock, :Bpshock, :BpshockModel, :plane_shock, :tied, true),
+    (:bvpshock, :Bvpshock, :BvpshockModel, :plane_shock, :partial, true),
+    (:bvvpshock, :Bvvpshock, :BvvpshockModel, :plane_shock, :full, true),
     (:equil, :Equil, :EquilModel, :equilibrium, :tied, false),
     (:vequil, :Vequil, :VequilModel, :equilibrium, :equil_partial, false),
     (:bequil, :Bequil, :BequilModel, :equilibrium, :tied, true),
@@ -97,11 +109,86 @@ for (evaluator, _, _, family, mode, broadened) in NEI_VARIANTS
                 thermal_broadening::Bool = $broadened, options...)
             return nei_spectrum(edges, db, tau, kT_init, $kind, $broadened; thermal_broadening, options...)
         end
+    elseif family === :generalized
+        @eval function $evaluator(edges, db::AtomDB; tau::Real = 1e11, kT_ave::Real = 1.0,
+                thermal_broadening::Bool = $broadened, options...)
+            return nei_spectrum(edges, db, tau, nothing, $kind, $broadened, kT_ave;
+                thermal_broadening, options...)
+        end
+    elseif family === :plane_shock
+        @eval function $evaluator(edges, db::AtomDB; tau_low::Real = 0.0, tau_high::Real = 1e11,
+                thermal_broadening::Bool = $broadened, options...)
+            tau = pshock_ages(tau_low, tau_high)
+            return nei_spectrum(edges, db, tau, nothing, $kind, $broadened; thermal_broadening, options...)
+        end
     else
         @eval function $evaluator(edges, db::AtomDB; thermal_broadening::Bool = $broadened, options...)
             return nei_spectrum(edges, db, nothing, nothing, $kind, $broadened; thermal_broadening, options...)
         end
     end
+end
+
+@doc """
+    gnei(edges, db::AtomDB; kT=1.0, tau=1e11, kT_ave=1.0, ...)
+
+Evaluate a generalized ionizing NEI spectrum. The ion populations evolve at
+the ionization-age-averaged temperature `kT_ave`, and `kT` sets the
+emissivity and any thermal line broadening. Both temperatures are in keV.
+""" gnei
+
+"""In-place form of [`gnei`](@ref), with the output array as its first argument."""
+gnei!(output, edges, db::AtomDB; tau::Real = 1e11, kT_ave::Real = 1.0, options...) =
+    nei_spectrum!(output, edges, db, tau, nothing, kT_ave; options...)
+
+@doc """
+    pshock(edges, db::AtomDB; kT=1.0, tau_low=0.0, tau_high=1e11, ...)
+
+Evaluate a constant-temperature plane-parallel shock with uniform emission
+measure per unit ionization age between `tau_low` and `tau_high` (s cm⁻³).
+Equal bounds give the single-age `nei` spectrum.
+""" pshock
+
+"""In-place form of [`pshock`](@ref), with the output array as its first argument."""
+function pshock!(output, edges, db::AtomDB; tau_low::Real = 0.0, tau_high::Real = 1e11, options...)
+    return nei_spectrum!(output, edges, db, pshock_ages(tau_low, tau_high), nothing; options...)
+end
+
+struct ShockAgeGrid{T<:Real}
+    ages::Vector{T}
+    weights::Vector{T}
+end
+
+function pshock_ages(tau_low, tau_high)
+    lower, upper = promote(tau_low + 0.0, tau_high + 0.0)
+    if !(isfinite(lower) && isfinite(upper) && 0 <= lower <= upper)
+        throw(DomainError((tau_low, tau_high), "Shock ages must be finite and satisfy 0 <= tau_low <= tau_high"))
+    end
+    lower == upper && return lower + (upper - lower) / 2
+
+    span = upper - lower
+    # The zero-lower-bound grid uses a first bin from zero to 1e8 s cm⁻³,
+    # followed by logarithmic bins. Other intervals use equal-width bins.
+    edges = if lower == 0 && upper > 1e8
+        step = log(upper / 1e8) / 199
+        [lower; [1e8 * exp(i * step) for i in 0:199]]
+    else
+        [lower + span * (i / 40) for i in 0:40]
+    end
+    edges[end] = upper
+    widths = diff(edges)
+    ages = [edges[i] + widths[i] / 2 for i in eachindex(widths)]
+    widths ./= span
+    return ShockAgeGrid(ages, widths)
+end
+
+nei_age_type(tau) = typeof(something(tau, 0.0))
+nei_age_type(::ShockAgeGrid{T}) where {T} = T
+
+nei_mode_decay(rate, tau::Real) = exp(rate * tau)
+
+function nei_mode_decay(rate, grid::ShockAgeGrid)
+    # Ion populations are linear in the evolved eigenmode amplitudes.
+    return sum(i -> grid.weights[i] * exp(rate * grid.ages[i]), eachindex(grid.ages))
 end
 
 function require_nei(db::AtomDB)
@@ -117,7 +204,7 @@ function nei_velocity_option(broadened, velocity)
     return something(velocity, 0.0)
 end
 
-function nei_spectrum(edges, db, tau, kT_init, mode::Val = Val(:tied), broadened = false;
+function nei_spectrum(edges, db, tau, kT_init, mode::Val = Val(:tied), broadened = false, kT_ave = nothing;
         kT::Real = 1.0, redshift::Real = 0.0, norm::Real = 1.0,
         velocity::Union{Nothing,Real} = nothing, thermal_broadening::Bool = false,
         abundance_table = :angr, trace_abundance = nothing, elements...)
@@ -125,32 +212,36 @@ function nei_spectrum(edges, db, tau, kT_init, mode::Val = Val(:tied), broadened
     options = nei_options(mode, abundance_table, trace_abundance, thermal_broadening)
     values = element_parameters(elements, nei_abundance_names(mode))
     abundances = nei_abundances(mode, values, options)
-    T = promote_type(Float64, eltype(edges), typeof(kT), typeof(redshift), typeof(norm),
-        typeof(velocity), typeof(something(tau, 0.0)), typeof(something(kT_init, 0.0)),
+    kT_ion = something(kT_ave, kT)
+    T = promote_type(Float64, eltype(edges), typeof(kT), typeof(kT_ion), typeof(redshift), typeof(norm),
+        typeof(velocity), nei_age_type(tau), typeof(something(kT_init, 0.0)),
         map(typeof, abundances)...)
     output = Vector{T}(undef, max(length(edges) - 1, 0))
     return evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
-        redshift, norm, velocity)
+        redshift, norm, velocity, kT_ion)
 end
 
-function nei_spectrum!(output, edges, db, tau, kT_init;
+function nei_spectrum!(output, edges, db, tau, kT_init, kT_ave = nothing;
         kT::Real = 1.0, abundance::Real = 1.0, redshift::Real = 0.0, norm::Real = 1.0,
         thermal_broadening::Bool = false, abundance_table = :angr, trace_abundance = 1.0)
     options = nei_options(Val(:tied), abundance_table, trace_abundance, thermal_broadening)
     abundances = nei_abundances(Val(:tied), (abundance,), options)
     return evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
-        redshift, norm, velocity = 0.0)
+        redshift, norm, velocity = 0.0, kT_ion = something(kT_ave, kT))
 end
 
 function evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
-        redshift, norm = 1.0, velocity)
+        redshift, norm = 1.0, velocity, kT_ion = kT)
     data = require_nei(db)
     validate_spectrum_inputs(output, edges, abundances, redshift, norm, velocity)
     isfinite(kT) && kT > 0 || throw(DomainError(kT, "Plasma temperature must be positive and finite"))
     if !isnothing(kT_init) && !(isfinite(kT_init) && kT_init > 0)
         throw(DomainError(kT_init, "Initial plasma temperature must be positive and finite"))
     end
-    if !isnothing(tau) && !(isfinite(tau) && tau >= 0)
+    if !(isfinite(kT_ion) && kT_ion > 0)
+        throw(DomainError(kT_ion, "Ionization temperature must be positive and finite"))
+    end
+    if tau isa Real && !(isfinite(tau) && tau >= 0)
         throw(DomainError(tau, "Ionization age must be nonnegative and finite"))
     end
     source_edges, centers, widths = source_grid(edges, redshift)
@@ -160,7 +251,7 @@ function evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
     elements = lower == upper ? lower_slice.driver_elements :
         union(lower_slice.driver_elements, upper_slice.driver_elements)
     scales = abundance_scales(abundances, options)
-    coefficients = nei_coefficients(data, elements, db.constants, scales, kT, tau, kT_init)
+    coefficients = nei_coefficients(data, elements, db.constants, scales, kT_ion, tau, kT_init)
 
     fill!(output, zero(eltype(output)))
     add_nei_slice!(output, source_edges, centers, widths, lower_slice, coefficients,
@@ -179,7 +270,7 @@ function equilibrium_fraction(table::IonBalanceTable, kT, stage)
 end
 
 function nei_coefficients(data, elements, constants, scales, kT, tau, kT_init)
-    T = promote_type(typeof(first(scales)), typeof(kT), typeof(something(tau, 0.0)),
+    T = promote_type(typeof(first(scales)), typeof(kT), nei_age_type(tau),
         typeof(something(kT_init, 0.0)))
     coefficients = zeros(T, ion_position(length(ELEMENT_NAMES), length(ELEMENT_NAMES) + 1))
     for z in elements
@@ -218,7 +309,7 @@ function evolve_ions!(fractions, table::IonBalanceTable, kT, tau, kT_init)
     end
     for mode in 1:z
         amplitude = sum(charge -> table.left[(mode - 1) * z + charge, node] * displacement[charge], 1:z)
-        modes[mode] = amplitude * exp(table.rates[mode, node] * tau)
+        modes[mode] = amplitude * nei_mode_decay(table.rates[mode, node], tau)
     end
     for charge in 1:z
         value = equilibrium[charge + 1] + sum(mode ->
