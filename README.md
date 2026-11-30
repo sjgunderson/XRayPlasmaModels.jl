@@ -130,21 +130,40 @@ The direct `vvapec` and `bvvapec` functions accept `K` for potassium and
 
 ## Experimental resonance scattering
 
-`rsapec` and `Rsapec` evaluate the tied-abundance APEC prototype with thermal
-broadening and resonance scattering out of the beam. Set `rs_column` in units
-of 10²² cm⁻² and `velocity` in km/s. For a positive column, use the
-[reprocessed AtomDB CIE tables](https://www.atomdb.org/download.php) with
-oscillator strengths and supply the matching equilibrium ion fractions:
+| Plasma | Standalone evaluators | SpectralFitting constructors |
+| --- | --- | --- |
+| APEC | `rsapec`, `rsvapec`, `rsvvapec` | `Rsapec`, `Rsvapec`, `Rsvvapec` |
+| Recombining NEI | `rsrnei`, `rsvrnei`, `rsvvrnei` | `Rsrnei`, `Rsvrnei`, `Rsvvrnei` |
+
+The three variants in each family use tied, selected-element, or full
+elemental abundances, respectively. All include thermal broadening and
+scattering out of the beam. Set `rs_column` in units of 10²² cm⁻² and
+`velocity` to the additional Gaussian sigma in km/s. Standalone evaluators
+take `norm` and have in-place forms such as `rsapec!` and `rsrnei!`. Fit
+constructors use `K` for normalization and `K_abundance` for potassium.
+
+A positive column requires oscillator strengths in the
+[reprocessed AtomDB line tables](https://www.atomdb.org/download.php).
+For a CIE-only load, use `cie_eigenfile` for equilibrium fractions. For NEI,
+use the ion-resolved emissivity tables and their matching `eigenfile`. A
+combined load can use that eigenvector file for both families.
 
 ```julia
 db = XRayPlasmaModels.load(AtomDB, "/path/to/apec_v3.1.3";
     cie_eigenfile = "/path/to/eigen_v3.1.0.fits")
 flux = rsapec(edges, db; kT = 0.65, velocity = 120.0, rs_column = 0.01, norm = 1e-3)
+
+nei_db = XRayPlasmaModels.load(AtomDB; nei = "/path/to/apec_v3.1.3",
+    eigenfile = "/path/to/eigen_v3.1.0.fits")
+flux = rsrnei(edges, nei_db; kT = 0.65, kT_init = 2.5, tau = 1e11,
+    velocity = 120.0, rs_column = 0.01, norm = 1e-3)
 ```
 
-A combined CIE and NEI database can use its existing `eigenfile`. The
-[validation notebook](benchmarks/rsapec_validation.ipynb) compares the provisional
-profile and spectrum with native XSPEC.
+The attenuation curve and temperature treatment are provisional pending XSPEC
+comparisons. The [family validation notebook](benchmarks/resonance_scattering_validation.ipynb)
+checks the six variants, NEI ion indexing, and the fitting interface. The
+[single-line notebook](benchmarks/rsapec_validation.ipynb) includes an optional
+comparison of the profile with XSPEC `rsgauss`.
 
 ## NEI plasma models
 

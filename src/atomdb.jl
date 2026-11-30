@@ -37,13 +37,14 @@ struct TemperatureSlice{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     lines::Lines{E,F}
 end
 
-include("nei_data.jl")
-
 struct ResonanceLines
     indices::Vector{Int}
     stages::Vector{UInt8}
     oscillator_strengths::Vector{Float64}
+    elements::Vector{Int}
 end
+
+include("nei_data.jl")
 
 struct EquilibriumIonData
     path::String

@@ -39,6 +39,7 @@ struct NEIData{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     eigen_hdus::Dict{Int,HDU{Bintable}}
     slices::Vector{Union{Nothing,NEITemperatureSlice{C,E,F}}}
     balances::Vector{Union{Nothing,IonBalanceTable}}
+    resonance_lines::Vector{Union{Nothing,ResonanceLines}}
     sedov::Union{Nothing,SedovProfile}
     cache_lock::ReentrantLock
 end
@@ -59,9 +60,10 @@ function load_nei_data(::Type{NEIData{C,E,F}}, nei, eigenfile; sedovfile = nothi
     eigen_hdus = read_eigen_index(eigenpath)
     slices = Vector{Union{Nothing,NEITemperatureSlice{C,E,F}}}(nothing, length(temperatures))
     balances = Vector{Union{Nothing,IonBalanceTable}}(nothing, length(ELEMENT_NAMES))
+    resonance_lines = Vector{Union{Nothing,ResonanceLines}}(nothing, length(temperatures))
     sedov = isnothing(sedovfile) ? nothing : read_sedov_profile(sedovfile)
     return NEIData{C,E,F}(linepath, continuum_path, eigenpath, temperatures, lines, continua, eigen_hdus,
-        slices, balances, sedov, ReentrantLock())
+        slices, balances, resonance_lines, sedov, ReentrantLock())
 end
 
 function read_sedov_profile(path::AbstractString)

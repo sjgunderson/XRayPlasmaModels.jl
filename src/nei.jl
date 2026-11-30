@@ -255,7 +255,7 @@ function nei_spectrum!(output, edges, db, tau, kT_init, kT_ave = nothing;
 end
 
 function evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
-        redshift, norm = 1.0, velocity, kT_ion = kT)
+        redshift, norm = 1.0, velocity, kT_ion = kT, rs_column = nothing)
     data = require_nei(db)
     validate_spectrum_inputs(output, edges, abundances, redshift, norm, velocity)
     isfinite(kT) && kT > 0 || throw(DomainError(kT, "Plasma temperature must be positive and finite"))
@@ -274,15 +274,24 @@ function evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
     upper_slice = lower == upper ? lower_slice : nei_slice(data, upper, db.constants)
     elements = lower == upper ? lower_slice.driver_elements :
         union(lower_slice.driver_elements, upper_slice.driver_elements)
+    lower_resonance = upper_resonance = nothing
+    if !isnothing(rs_column)
+        lower_resonance = temperature_resonance_lines(data, lower, lower_slice.lines, db.constants)
+        upper_resonance = lower == upper ? lower_resonance :
+            temperature_resonance_lines(data, upper, upper_slice.lines, db.constants)
+        elements = union(elements, lower_resonance.elements, upper_resonance.elements)
+    end
     scales = abundance_scales(abundances, options)
     coefficients = nei_coefficients(data, elements, db.constants, scales, kT_ion, tau, kT_init)
 
     fill!(output, zero(eltype(output)))
     add_nei_slice!(output, source_edges, centers, widths, lower_slice, coefficients,
-        1 - fraction, data.temperatures[lower], options.thermal, velocity, db.constants)
+        1 - fraction, data.temperatures[lower], options.thermal, velocity, db.constants;
+        resonance = lower_resonance, rs_column)
     if lower != upper
         add_nei_slice!(output, source_edges, centers, widths, upper_slice, coefficients,
-            fraction, data.temperatures[upper], options.thermal, velocity, db.constants)
+            fraction, data.temperatures[upper], options.thermal, velocity, db.constants;
+            resonance = upper_resonance, rs_column)
     end
     output .*= 1.0e14 * norm / (1.0 + redshift)
     return output
@@ -359,7 +368,7 @@ function propagate_ion_modes!(fractions, table::IonBalanceTable, node, tau, equi
 end
 
 function add_nei_slice!(output, edges, centers, widths, slice::NEITemperatureSlice, coefficients,
-        weight, kT, thermal, velocity, constants)
+        weight, kT, thermal, velocity, constants; resonance = nothing, rs_column = nothing)
     scaled = coefficients .* weight
     for (driver, continuum) in slice.continua
         add_continuum!(output, centers, widths, continuum, scaled[driver])
@@ -367,6 +376,13 @@ function add_nei_slice!(output, edges, centers, widths, slice::NEITemperatureSli
     if thermal || !iszero(velocity)
         widths_fraction = line_width_fractions(kT, thermal, velocity, constants)
         add_broadened_lines!(output, edges, slice.lines, scaled, widths_fraction, nothing)
+        if !isnothing(resonance)
+            subtract_resonance!(output, edges, slice.lines, resonance, scaled, widths_fraction,
+                    constants, rs_column) do z, stage
+                # Opacity uses the emitting ion and the full plasma column at every emissivity node.
+                return XSPEC_ABUNDANCES.angr[z] * coefficients[ion_position(Int(z), Int(stage))]
+            end
+        end
     else
         add_lines!(output, edges, slice.lines, scaled, nothing)
     end
