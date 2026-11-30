@@ -9,6 +9,8 @@ export AtomDB, solar_abundances
 export LineID, LineMatch, find_lines, line_emissivity, ratio_emissivity
 export Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
 export apec, apec!, bapec, vapec, vvapec, bvapec, bvvapec
+export Nei, Rnei, Equil
+export nei, nei!, rnei, rnei!, equil, equil!
 export Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem
 export Cempow, Vcempow, Bcempow, Bvcempow
 export wdem, vwdem, vvwdem, bwdem, bvwdem, bvvwdem
@@ -27,6 +29,7 @@ include("abundances.jl")
 include("atomdb.jl")
 include("broadening.jl")
 include("apec.jl")
+include("nei.jl")
 include("spectrum_cache.jl")
 include("dem.jl")
 include("cooling.jl")
@@ -57,6 +60,15 @@ function Bvapec end
 
 """Fit-ready Vvapec model with thermal and velocity broadening. `velocity` is in km/s."""
 function Bvvapec end
+
+"""Fit-ready ionizing AtomDB plasma with an ionization age `tau` in s cm⁻³."""
+function Nei end
+
+"""Fit-ready NEI plasma with an initial equilibrium temperature `kT_init` in keV."""
+function Rnei end
+
+"""Fit-ready equilibrium plasma synthesized from the ion-resolved NEI tables."""
+function Equil end
 
 # The SpectralFitting extension provides the constructors for these model types.
 for variants in (WDEM_VARIANTS, CEMPOW_VARIANTS, COOLFLOW_VARIANTS, CPH_VARIANTS,

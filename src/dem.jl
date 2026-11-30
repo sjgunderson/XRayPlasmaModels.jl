@@ -83,6 +83,7 @@ dem_abundances(::Val{:full}, values, _options) = values
 # Collapse the DEM sampling onto the AtomDB temperature nodes. Temperature
 # interpolation, binning, and broadening are all linear in these weights.
 function dem_node_weights(db::AtomDB, sampling)
+    require_cie(db)
     sample_temperatures, emission_measures = sampling
     T = promote_type(Float64, eltype(sample_temperatures), eltype(emission_measures))
     temperatures = db.temperatures

@@ -118,6 +118,32 @@ Element and velocity parameters start frozen when supplied as numbers. Pass a
 The direct `vvapec` and `bvvapec` functions accept `K` for potassium and
 `norm` for normalization.
 
+## NEI plasma models
+
+The AtomDB NEI implementation supports ionization from neutral metals (`nei`),
+evolution from an initial equilibrium (`rnei`), and equilibrium synthesis with
+the ion-resolved tables (`equil`). Load the AtomDB 3.x NEI emissivity pair
+(`*_nei_line.fits`, `*_nei_comp.fits`) and an uncompressed eigenvector FITS
+file from the corresponding AtomDB/XSPEC data release.
+
+```julia
+db = Plasma.load(AtomDB, "/path/to/apec_v3.1.3"; eigenfile = "/path/to/eigen_v3.1.0.fits")
+flux = nei(edges, db; kT = 0.8, tau = 3e10, abundance = 0.5, norm = 1e-3)
+recombining = Rnei(db; kT = 0.8, kT_init = 3.0, tau = FitParam(3e10), K = 1e-3)
+```
+
+This call also opens the CIE pair if it is present under the same prefix.
+Use `Plasma.load(AtomDB; nei=prefix, eigenfile=path)` to open only the NEI
+data, or set `nei=(line_path, continuum_path)` for explicit NEI filenames.
+The two emissivity sets have separate lazy caches.
+
+Temperatures are in keV and `tau` is the electron-density-integrated age
+in s cm⁻³. Direct evaluations take `norm` and the SpectralFitting constructors
+`Nei`, `Rnei`, and `Equil` take `K`. The models use a tied abundance
+for C, N, O, Ne, Mg, Si, S, Ar, Ca, Fe, and Ni. Optional
+`thermal_broadening` and `velocity` keywords control the resolved lines.
+The `nei!`, `rnei!`, and `equil!` forms write into a supplied output vector.
+
 ## Multi-temperature models
 
 | Family | SpectralFitting constructors | Standalone evaluators |

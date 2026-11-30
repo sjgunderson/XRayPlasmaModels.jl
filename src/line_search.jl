@@ -110,6 +110,7 @@ Return a vector of [`LineMatch`](@ref) values, ordered by wavelength unless
 function find_lines(db::AtomDB, lo::Real, hi::Real; kT = nothing, model = nothing,
         unit = :angstrom, teunit = :keV, element = nothing, ion = nothing,
         brightest = nothing, min_emissivity::Real = 0.0, abundance_table = nothing, abundances = nothing)
+    require_cie(db)
     isfinite(lo) && isfinite(hi) && 0 < lo < hi ||
         throw(ArgumentError("Line search bounds must be finite and satisfy 0 < lo < hi"))
     isfinite(min_emissivity) && min_emissivity >= 0 ||
@@ -182,6 +183,7 @@ photons cm³ s⁻¹. A match supplies the ID for a new evaluation at the request
 scalar or vector `kT`. Missing transitions contribute zero.
 """
 function line_emissivity(db::AtomDB, id::LineID, kT::Real; teunit = :keV, abundance_table = :angr, abundances = nothing)
+    require_cie(db)
     temperature = line_search_temperature(kT, teunit, db.constants)
     scales = line_abundance_scales(abundance_table, abundances)
     lower, upper, fraction = temperature_bracket(db.temperatures, temperature)

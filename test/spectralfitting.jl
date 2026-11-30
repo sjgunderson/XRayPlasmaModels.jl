@@ -226,3 +226,31 @@ end
         end)
     end
 end
+
+@testset "SpectralFitting NEI models with a shared AtomDB handle" begin
+    mktempdir() do dir
+        prefix = write_test_apec(joinpath(dir, "shared"))
+        db = Plasma.load(AtomDB, prefix; eigenfile = write_test_nei(prefix))
+        edges = [1.0, 4.0, 8.0, 13.0]
+        @test invokemodel(edges, Apec(db; kT = 2.0)) ==
+            invokemodel(edges, Apec(AtomDB(prefix); kT = 2.0))
+        @test all(isnothing, db.nei.slices)
+
+        kwargs = (kT = 1.5, abundance = 0.4, redshift = 0.02, velocity = 150.0)
+        K, tau, kT_init = 0.2, 1e11, 2.0
+        ionizing = Nei(db; kwargs..., tau, K)
+        @test invokemodel(edges, ionizing) ≈ nei(edges, db; kwargs..., tau, norm = K)
+        @test invokemodel(edges, Rnei(db; kwargs..., tau, kT_init, K)) ≈
+            rnei(edges, db; kwargs..., tau, kT_init, norm = K)
+        @test invokemodel(edges, Equil(db; kwargs..., K)) ≈ equil(edges, db; kwargs..., norm = K)
+        @test copy(ionizing).tau !== ionizing.tau
+        @test_throws ArgumentError Nei(AtomDB(prefix))
+
+        fd = SpectralFitting.ForwardDiff
+        objective(x) = sum(trial_flux(ionizing, edges, (:tau,), [x * 1e11]))
+        gradient = fd.derivative(objective, 1.0)
+        delta = 1e-4
+        numerical = (objective(1 + delta) - objective(1 - delta)) / (2 * delta)
+        @test gradient ≈ numerical rtol = 1e-6
+    end
+end

@@ -137,6 +137,7 @@ function SpectralFitting.invoke!(output, edges, model::AbstractApecModel)
         redshift = model.redshift, velocity = model_velocity(model), cache = model.cache)
 end
 
+include("nei.jl")
 include("dem.jl")
 include("cooling.jl")
 

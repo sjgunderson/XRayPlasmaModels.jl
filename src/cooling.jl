@@ -221,6 +221,7 @@ function cooling_temperatures(lowT, highT, ntemps)
 end
 
 function cooling_weights(db, abundances, options, settings, z_norm, lowT, highT; peakT = nothing, slope = 0.0)
+    require_cie(db)
     if !all(value -> value isa Real && isfinite(value) && value >= 0, abundances)
         throw(DomainError(abundances, "Element abundances must be nonnegative and finite"))
     end
