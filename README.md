@@ -148,11 +148,31 @@ data, or set `nei=(line_path, continuum_path)` for explicit NEI filenames.
 The two emissivity sets have separate lazy caches.
 
 Temperatures are in keV and `tau` is the electron-density-integrated age
-in s cm⁻³. Direct evaluations take `norm` and the SpectralFitting constructors
-`Nei`, `Rnei`, and `Equil` take `K`. The models use a tied abundance
-for C, N, O, Ne, Mg, Si, S, Ar, Ca, Fe, and Ni. Optional
-`thermal_broadening` and `velocity` keywords control the resolved lines.
-The `nei!`, `rnei!`, and `equil!` forms write into a supplied output vector.
+in s cm⁻³. Direct evaluations take `norm`, and SpectralFitting constructors
+take `K`. The `nei!`, `rnei!`, and `equil!` forms write into a supplied output
+vector.
+
+| Family | Standalone evaluators | SpectralFitting constructors |
+| --- | --- | --- |
+| Ionizing | `nei`, `vnei`, `vvnei`, `bnei`, `bvnei`, `bvvnei` | `Nei`, `Vnei`, `Vvnei`, `Bnei`, `Bvnei`, `Bvvnei` |
+| Recombining | `rnei`, `vrnei`, `vvrnei`, `brnei`, `bvrnei`, `bvvrnei` | `Rnei`, `Vrnei`, `Vvrnei`, `Brnei`, `Bvrnei`, `Bvvrnei` |
+| Equilibrium | `equil`, `vequil`, `bequil`, `bvequil` | `Equil`, `Vequil`, `Bequil`, `Bvequil` |
+
+The base variants tie C, N, O, Ne, Mg, Si, S, Ar, Ca, Fe, and Ni to
+`abundance`. The `v` variants expose those elements and He independently.
+The `vnei` and `vrnei` families also expose `H`. Set `H=0` to omit hydrogen emission.
+The `vv` variants expose all elements from H through Zn. Use `K_abundance` for
+potassium in SpectralFitting and `K` in standalone evaluations.
+`abundance_table` selects the reference table, and `trace_abundance` sets the
+multipliers for elements without an explicit abundance parameter.
+
+The `b` variants enable thermal line broadening by default and accept
+`velocity` as a Gaussian sigma in km/s. Set `thermal_broadening=false`
+for velocity-only broadening.
+
+```julia
+model = Bvrnei(db; kT=0.8, kT_init=3.0, Fe=FitParam(0.4), velocity=200.0)
+```
 
 ## Multi-temperature models
 

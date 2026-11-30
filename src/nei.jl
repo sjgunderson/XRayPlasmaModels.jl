@@ -1,5 +1,47 @@
 const NEI_METALS = (6, 7, 8, 10, 12, 14, 16, 18, 20, 26, 28)
-const NEI_INDEX = element_indices((2, NEI_METALS...))
+const NEI_VARIABLE_ELEMENTS = (2, NEI_METALS...)
+const NEI_VARIABLE_NAMES = map(z -> ELEMENT_NAMES[z], NEI_VARIABLE_ELEMENTS)
+const NEI_INDEX = element_indices(NEI_VARIABLE_ELEMENTS)
+
+# Evaluator, constructor, fit model type, ionization history, abundances, broadening.
+const NEI_VARIANTS = (
+    (:nei, :Nei, :NeiModel, :ionizing, :tied, false),
+    (:vnei, :Vnei, :VneiModel, :ionizing, :partial, false),
+    (:vvnei, :Vvnei, :VvneiModel, :ionizing, :full, false),
+    (:bnei, :Bnei, :BneiModel, :ionizing, :tied, true),
+    (:bvnei, :Bvnei, :BvneiModel, :ionizing, :partial, true),
+    (:bvvnei, :Bvvnei, :BvvneiModel, :ionizing, :full, true),
+    (:rnei, :Rnei, :RneiModel, :recombining, :tied, false),
+    (:vrnei, :Vrnei, :VrneiModel, :recombining, :partial, false),
+    (:vvrnei, :Vvrnei, :VvrneiModel, :recombining, :full, false),
+    (:brnei, :Brnei, :BrneiModel, :recombining, :tied, true),
+    (:bvrnei, :Bvrnei, :BvrneiModel, :recombining, :partial, true),
+    (:bvvrnei, :Bvvrnei, :BvvrneiModel, :recombining, :full, true),
+    (:equil, :Equil, :EquilModel, :equilibrium, :tied, false),
+    (:vequil, :Vequil, :VequilModel, :equilibrium, :equil_partial, false),
+    (:bequil, :Bequil, :BequilModel, :equilibrium, :tied, true),
+    (:bvequil, :Bvequil, :BvequilModel, :equilibrium, :equil_partial, true),
+)
+
+nei_abundance_names(::Val{:tied}) = (:abundance,)
+nei_abundance_names(::Val{:partial}) = (:H, NEI_VARIABLE_NAMES...)
+nei_abundance_names(::Val{:equil_partial}) = NEI_VARIABLE_NAMES
+nei_abundance_names(::Val{:full}) = ELEMENT_NAMES
+
+nei_abundances(::Val{:tied}, values, options) =
+    tied_abundances(only(values), options.trace, NEI_INDEX)
+nei_abundances(::Val{:partial}, values, options) =
+    partial_abundances(Base.tail(values), options.trace, NEI_INDEX; hydrogen = first(values))
+nei_abundances(::Val{:equil_partial}, values, options) =
+    partial_abundances(values, options.trace, NEI_INDEX)
+nei_abundances(::Val{:full}, values, _options) = values
+
+function nei_options(mode, abundance_table, trace_abundance, thermal_broadening)
+    if mode isa Val{:full} && !isnothing(trace_abundance)
+        throw(ArgumentError("Use per-element abundances for the full NEI variants"))
+    end
+    return apec_options(abundance_table, something(trace_abundance, 1.0), thermal_broadening, NEI_INDEX)
+end
 
 """
     nei(edges, db::AtomDB; kT=1.0, tau=1e11, abundance=1.0, redshift=0.0, norm=1.0)
@@ -42,35 +84,60 @@ equil(edges, db::AtomDB; options...) =
 equil!(output, edges, db::AtomDB; options...) =
     nei_spectrum!(output, edges, db, nothing, nothing; options...)
 
+for (evaluator, _, _, family, mode, broadened) in NEI_VARIANTS
+    evaluator in (:nei, :rnei, :equil) && continue
+    kind = Val(mode)
+    if family === :ionizing
+        @eval function $evaluator(edges, db::AtomDB; tau::Real = 1e11,
+                thermal_broadening::Bool = $broadened, options...)
+            return nei_spectrum(edges, db, tau, nothing, $kind; thermal_broadening, options...)
+        end
+    elseif family === :recombining
+        @eval function $evaluator(edges, db::AtomDB; kT_init::Real = 2.0, tau::Real = 1e11,
+                thermal_broadening::Bool = $broadened, options...)
+            return nei_spectrum(edges, db, tau, kT_init, $kind; thermal_broadening, options...)
+        end
+    else
+        @eval function $evaluator(edges, db::AtomDB; thermal_broadening::Bool = $broadened, options...)
+            return nei_spectrum(edges, db, nothing, nothing, $kind; thermal_broadening, options...)
+        end
+    end
+end
+
 function require_nei(db::AtomDB)
     data = db.nei
     isnothing(data) && throw(ArgumentError("This model requires AtomDB NEI line, continuum, and eigenvector files"))
     return data
 end
 
-function nei_spectrum(edges, db, tau, kT_init;
-        kT::Real = 1.0, abundance::Real = 1.0, redshift::Real = 0.0, norm::Real = 1.0,
-        velocity::Real = 0.0, options...)
-    T = promote_type(Float64, eltype(edges), typeof(kT), typeof(abundance), typeof(redshift),
-        typeof(norm), typeof(velocity), typeof(something(tau, 0.0)), typeof(something(kT_init, 0.0)))
+function nei_spectrum(edges, db, tau, kT_init, mode::Val = Val(:tied);
+        kT::Real = 1.0, redshift::Real = 0.0, norm::Real = 1.0,
+        velocity::Real = 0.0, thermal_broadening::Bool = false,
+        abundance_table = :angr, trace_abundance = nothing, elements...)
+    options = nei_options(mode, abundance_table, trace_abundance, thermal_broadening)
+    values = element_parameters(elements, nei_abundance_names(mode))
+    abundances = nei_abundances(mode, values, options)
+    T = promote_type(Float64, eltype(edges), typeof(kT), typeof(redshift), typeof(norm),
+        typeof(velocity), typeof(something(tau, 0.0)), typeof(something(kT_init, 0.0)),
+        map(typeof, abundances)...)
     output = Vector{T}(undef, max(length(edges) - 1, 0))
-    return nei_spectrum!(output, edges, db, tau, kT_init;
-        kT, abundance, redshift, norm, velocity, options...)
+    return evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
+        redshift, norm, velocity)
 end
 
 function nei_spectrum!(output, edges, db, tau, kT_init;
         kT::Real = 1.0, abundance::Real = 1.0, redshift::Real = 0.0, norm::Real = 1.0,
         velocity::Real = 0.0, thermal_broadening::Bool = false,
         abundance_table = :angr, trace_abundance = 1.0)
-    options = apec_options(abundance_table, trace_abundance, thermal_broadening, NEI_INDEX)
-    return evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundance;
+    options = nei_options(Val(:tied), abundance_table, trace_abundance, thermal_broadening)
+    abundances = nei_abundances(Val(:tied), (abundance,), options)
+    return evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
         redshift, norm, velocity)
 end
 
-function evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundance;
+function evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
         redshift, norm = 1.0, velocity)
     data = require_nei(db)
-    abundances = tied_abundances(abundance, options.trace, NEI_INDEX)
     validate_spectrum_inputs(output, edges, abundances, redshift, norm, velocity)
     isfinite(kT) && kT > 0 || throw(DomainError(kT, "Plasma temperature must be positive and finite"))
     if !isnothing(kT_init) && !(isfinite(kT_init) && kT_init > 0)

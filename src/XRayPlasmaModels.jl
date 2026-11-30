@@ -10,8 +10,12 @@ export AtomDB, solar_abundances
 export LineID, LineMatch, find_lines, line_emissivity, ratio_emissivity
 export Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
 export apec, apec!, bapec, vapec, vvapec, bvapec, bvvapec
-export Nei, Rnei, Equil
-export nei, nei!, rnei, rnei!, equil, equil!
+export Nei, Vnei, Vvnei, Bnei, Bvnei, Bvvnei
+export Rnei, Vrnei, Vvrnei, Brnei, Bvrnei, Bvvrnei
+export Equil, Vequil, Bequil, Bvequil
+export nei, nei!, vnei, vvnei, bnei, bvnei, bvvnei
+export rnei, rnei!, vrnei, vvrnei, brnei, bvrnei, bvvrnei
+export equil, equil!, vequil, bequil, bvequil
 export Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem
 export Cempow, Vcempow, Bcempow, Bvcempow
 export wdem, vwdem, vvwdem, bwdem, bvwdem, bvvwdem
@@ -70,6 +74,11 @@ function Rnei end
 
 """Fit-ready equilibrium plasma synthesized from the ion-resolved NEI tables."""
 function Equil end
+
+for (_, constructor, _, _, _, _) in NEI_VARIANTS
+    constructor in (:Nei, :Rnei, :Equil) && continue
+    @eval function $constructor end
+end
 
 # The SpectralFitting extension provides the constructors for these model types.
 for variants in (WDEM_VARIANTS, CEMPOW_VARIANTS, COOLFLOW_VARIANTS, CPH_VARIANTS,
