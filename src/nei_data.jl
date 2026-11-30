@@ -39,6 +39,7 @@ struct NEIData{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     eigen_hdus::Dict{Int,HDU{Bintable}}
     slices::Vector{Union{Nothing,NEITemperatureSlice{C,E,F}}}
     balances::Vector{Union{Nothing,IonBalanceTable}}
+    resonance_lines::Vector{Union{Nothing,ResonanceLines}}
     sedov::Union{Nothing,SedovProfile}
     cache_lock::ReentrantLock
 end
@@ -59,9 +60,10 @@ function load_nei_data(::Type{NEIData{C,E,F}}, nei, eigenfile; sedovfile = nothi
     eigen_hdus = read_eigen_index(eigenpath)
     slices = Vector{Union{Nothing,NEITemperatureSlice{C,E,F}}}(nothing, length(temperatures))
     balances = Vector{Union{Nothing,IonBalanceTable}}(nothing, length(ELEMENT_NAMES))
+    resonance_lines = Vector{Union{Nothing,ResonanceLines}}(nothing, length(temperatures))
     sedov = isnothing(sedovfile) ? nothing : read_sedov_profile(sedovfile)
     return NEIData{C,E,F}(linepath, continuum_path, eigenpath, temperatures, lines, continua, eigen_hdus,
-        slices, balances, sedov, ReentrantLock())
+        slices, balances, resonance_lines, sedov, ReentrantLock())
 end
 
 function read_sedov_profile(path::AbstractString)
@@ -199,6 +201,15 @@ function eigen_column(data, cards, name, width, nrows, path)
     return permutedims(reshape(Float64.(column), nrows, width))
 end
 
+function read_equilibrium_balance(data, cards, z, constants, path)
+    nrows = cards["NAXIS2"]
+    temperatures = eigen_temperatures(data, cards, nrows, constants, path)
+    equilibrium = eigen_column(data, cards, "FEQB", z + 1, nrows, path)
+    all(f -> f >= 0, equilibrium) && all(col -> isapprox(sum(col), 1.0; atol = 1e-6), eachcol(equilibrium)) ||
+        throw(ArgumentError("Invalid equilibrium populations for Z=$z in $path"))
+    return temperatures, equilibrium
+end
+
 function ion_balance_table(db::NEIData, z, constants)
     return lock(db.cache_lock) do
         table = db.balances[z]
@@ -209,14 +220,11 @@ function ion_balance_table(db::NEIData, z, constants)
             data, cards = hdu.data, hdu.cards
             ismissing(data) && throw(ArgumentError("Empty eigenvector extension for Z=$z in $(db.eigenfile)"))
             nrows = cards["NAXIS2"]
-            temperatures = eigen_temperatures(data, cards, nrows, constants, db.eigenfile)
-            equilibrium = eigen_column(data, cards, "FEQB", z + 1, nrows, db.eigenfile)
+            temperatures, equilibrium = read_equilibrium_balance(data, cards, z, constants, db.eigenfile)
             rates = eigen_column(data, cards, "EIG", z, nrows, db.eigenfile)
             left = eigen_column(data, cards, "VL", z * z, nrows, db.eigenfile)
             right = eigen_column(data, cards, "VR", z * z, nrows, db.eigenfile)
             all(<=(0), rates) || throw(ArgumentError("Positive ion-balance eigenvalue for Z=$z in $(db.eigenfile)"))
-            all(f -> f >= 0, equilibrium) && all(col -> isapprox(sum(col), 1.0; atol = 1e-6), eachcol(equilibrium)) ||
-                throw(ArgumentError("Invalid equilibrium populations for Z=$z in $(db.eigenfile)"))
             table = IonBalanceTable(temperatures, equilibrium, rates, left, right)
             db.balances[z] = table
         end

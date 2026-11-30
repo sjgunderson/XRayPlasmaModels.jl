@@ -138,6 +138,7 @@ function SpectralFitting.invoke!(output, edges, model::AbstractApecModel)
 end
 
 include("nei.jl")
+include("resonance.jl")
 include("dem.jl")
 include("cooling.jl")
 

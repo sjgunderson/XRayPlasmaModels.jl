@@ -7,7 +7,7 @@
         @test AtomDB(prefix).constants === codata.constants
         @test XRayPlasmaModels.load(AtomDB, prefix).constants === codata.constants
         @test XRayPlasmaModels.load(db_type, legacy.linefile, legacy.cocofile).constants === codata.constants
-        @test XRayPlasmaModels.load(AtomDB, prefix; constants = :legacy).constants === legacy.constants
+        @test XRayPlasmaModels.load(prefix; constants = :legacy).constants === legacy.constants
         @test_throws ArgumentError AtomDB(prefix; constants = :unknown)
 
         @test legacy.constants.kev_angstrom == 12.39841974

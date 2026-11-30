@@ -16,12 +16,12 @@
             neiprefix = variable_continuum ? joinpath(dir, "variable") : prefix
             eigenfile = write_test_nei(neiprefix; variable_continuum)
             db = if variable_continuum
-                XRayPlasmaModels.load(AtomDB, cie.linefile, cie.cocofile;
+                XRayPlasmaModels.load(cie.linefile, cie.cocofile;
                     nei = (neiprefix * "_nei_line.fits", neiprefix * "_nei_comp.fits"), eigenfile)
             else
-                XRayPlasmaModels.load(AtomDB, prefix; eigenfile)
+                XRayPlasmaModels.load(prefix; eigenfile)
             end
-            neionly = XRayPlasmaModels.load(AtomDB; nei = neiprefix, eigenfile)
+            neionly = XRayPlasmaModels.load(; nei = neiprefix, eigenfile)
             @test apec(edges, db; kT = 2.0) == expected_cie
             @test apec(edges, db; kT = 2.0, thermal_broadening = true) ==
                 apec(edges, cie; kT = 2.0, thermal_broadening = true)

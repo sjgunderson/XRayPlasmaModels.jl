@@ -37,7 +37,23 @@ struct TemperatureSlice{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     lines::Lines{E,F}
 end
 
+struct ResonanceLines
+    indices::Vector{Int}
+    stages::Vector{UInt8}
+    oscillator_strengths::Vector{Float64}
+    elements::Vector{Int}
+end
+
 include("nei_data.jl")
+
+struct EquilibriumIonData
+    path::String
+    hdus::Dict{Int,HDU{Bintable}}
+    tables::Dict{Int,Tuple{Vector{Float64},Matrix{Float64}}}
+end
+
+EquilibriumIonData(path, hdus) =
+    EquilibriumIonData(path, hdus, Dict{Int,Tuple{Vector{Float64},Matrix{Float64}}}())
 
 """
     AtomDB(linefile, cocofile; constants=:codata2022)
@@ -73,10 +89,12 @@ struct AtomDB{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     constants::PlasmaConstants
     cache_lock::ReentrantLock
     nei::Union{Nothing,NEIData{C,E,F}}
+    cie_ions::Union{Nothing,EquilibriumIonData}
+    resonance_lines::Vector{Union{Nothing,ResonanceLines}}
 
     function AtomDB{C,E,F}(cie_files::Union{Nothing,Tuple{AbstractString,AbstractString}};
             constants::Symbol = DEFAULT_CONSTANTS_PRESET, nei = nothing, eigenfile = nothing,
-            sedovfile = nothing) where {C,E,F}
+            sedovfile = nothing, cie_eigenfile::Union{Nothing,AbstractString} = nothing) where {C,E,F}
         all(isconcretetype, (C, E, F)) ||
             throw(ArgumentError("AtomDB storage types must be concrete floating-point types"))
         physical = plasma_constants(constants)
@@ -90,12 +108,23 @@ struct AtomDB{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
             linepath, cocopath = abspath.(cie_files)
             temperatures, line_hdus, continuum_hdus = read_atomdb_pair(linepath, cocopath)
         end
+        cie_ions = if !isnothing(cie_eigenfile)
+            isnothing(cie_files) && throw(ArgumentError("cie_eigenfile requires CIE emissivity files"))
+            path = abspath(cie_eigenfile)
+            EquilibriumIonData(path, read_eigen_index(path))
+        elseif !isnothing(cie_files) && !isnothing(nei_data)
+            EquilibriumIonData(nei_data.eigenfile, nei_data.eigen_hdus)
+        else
+            nothing
+        end
         slices = Vector{Union{Nothing,TemperatureSlice{C,E,F}}}(nothing, length(temperatures))
         line_lists = Vector{Union{Nothing,Lines{E,F}}}(nothing, length(temperatures))
         line_ids = Vector{Union{Nothing,Vector{LineID}}}(nothing, length(temperatures))
         bolometric = Vector{Union{Nothing,NTuple{30,Float64}}}(nothing, length(temperatures))
+        resonance_lines = Vector{Union{Nothing,ResonanceLines}}(nothing, length(temperatures))
         return new{C,E,F}(linepath, cocopath, line_hdus, continuum_hdus, temperatures,
-            slices, line_lists, line_ids, bolometric, copy(bolometric), physical, ReentrantLock(), nei_data)
+            slices, line_lists, line_ids, bolometric, copy(bolometric), physical, ReentrantLock(),
+            nei_data, cie_ions, resonance_lines)
     end
 end
 
@@ -116,18 +145,30 @@ function AtomDB{C,E,F}(prefix::AbstractString; eigenfile = nothing,
 end
 
 """
+    XRayPlasmaModels.load(prefix; constants=:codata2022)
+    XRayPlasmaModels.load(linefile, cocofile; constants=:codata2022)
+    XRayPlasmaModels.load(prefix; eigenfile)
+    XRayPlasmaModels.load(prefix; cie_eigenfile)
+    XRayPlasmaModels.load(; nei, eigenfile)
     XRayPlasmaModels.load(AtomDB, prefix; constants=:codata2022)
-    XRayPlasmaModels.load(AtomDB, linefile, cocofile; constants=:codata2022)
-    XRayPlasmaModels.load(AtomDB, prefix; eigenfile)
-    XRayPlasmaModels.load(AtomDB; nei, eigenfile)
 
-Open CIE and/or NEI emissivity tables. With a prefix and an eigenvector file,
-look for CIE and NEI tables under the same prefix. Use `nei` to supply a
-different NEI prefix or a tuple of explicit NEI line and continuum paths.
+Open CIE and/or NEI emissivity tables as an `AtomDB`. With a prefix and an
+eigenvector file, look for CIE and NEI tables under the same prefix. Use `nei`
+to supply a different NEI prefix or a tuple of explicit NEI line and continuum paths.
 Temperature slices and ion eigensystems are loaded on demand. Supply the
 XSPEC `sedov.fits` profile as `sedovfile` to enable the Sedov models.
+For resonance scattering with only CIE tables, use `cie_eigenfile` to read
+equilibrium ion fractions. A combined CIE and NEI database can reuse `eigenfile`.
+
+Pass `AtomDB{C,E,F}` as the first argument to select the storage types for
+continuum values, line energies, and line emissivities, respectively.
 """
 load(db_type::Type{<:AtomDB}, args...; options...) = db_type(args...; options...)
+
+load(; options...) = load(AtomDB; options...)
+load(prefix::AbstractString; options...) = load(AtomDB, prefix; options...)
+load(linefile::AbstractString, cocofile::AbstractString; options...) =
+    load(AtomDB, linefile, cocofile; options...)
 
 function require_cie(db::AtomDB)
     isempty(db.temperatures) && throw(ArgumentError("This model requires AtomDB CIE line and continuum files"))

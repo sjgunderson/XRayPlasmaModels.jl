@@ -105,7 +105,8 @@ for (_, constructor, model, family, mode, broadened) in NEI_VARIANTS
     end
 end
 
-function nei_model(model, db, K, kT, history, kind, broadened; redshift = 0.0, velocity = nothing,
+function nei_model(model, db, K, kT, history, kind, broadened, extra_parameters = ();
+        redshift = 0.0, velocity = nothing,
         abundance_table = :angr, trace_abundance = nothing, thermal_broadening::Bool = false, elements...)
     velocity = nei_velocity_option(broadened, velocity)
     require_nei(db)
@@ -115,7 +116,7 @@ function nei_model(model, db, K, kT, history, kind, broadened; redshift = 0.0, v
     abundances = map(value -> fit_parameter(value, 0.0, upper_limit, true), values)
     tail = broadened ? (fit_parameter(velocity, 0.0, 1e6, true),) : ()
     return model(db, options, common_parameters(K, kT, (0.0808, 79.9))..., history..., abundances...,
-        fit_parameter(redshift, -0.999, 10.0, true), tail...)
+        fit_parameter(redshift, -0.999, 10.0, true), tail..., extra_parameters...)
 end
 
 function SpectralFitting.invoke!(output, edges, model::AbstractNEIModel)

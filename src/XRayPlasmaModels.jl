@@ -10,6 +10,8 @@ export AtomDB, solar_abundances
 export LineID, LineMatch, find_lines, line_emissivity, ratio_emissivity
 export Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
 export apec, apec!, bapec, vapec, vvapec, bvapec, bvvapec
+export Rsapec, Rsvapec, Rsvvapec, rsapec, rsvapec, rsvvapec, rsapec!, rsvapec!, rsvvapec!
+export Rsrnei, Rsvrnei, Rsvvrnei, rsrnei, rsvrnei, rsvvrnei, rsrnei!, rsvrnei!, rsvvrnei!
 export Nei, Vnei, Vvnei, Bnei, Bvnei, Bvvnei
 export Rnei, Vrnei, Vvrnei, Brnei, Bvrnei, Bvvrnei
 export Gnei, Vgnei, Vvgnei, Bgnei, Bvgnei, Bvvgnei
@@ -43,6 +45,7 @@ include("atomdb.jl")
 include("broadening.jl")
 include("apec.jl")
 include("nei.jl")
+include("resonance.jl")
 include("nei_shocks.jl")
 include("spectrum_cache.jl")
 include("dem.jl")
