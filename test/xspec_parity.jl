@@ -1,5 +1,5 @@
 # Run separately with LibXSPEC_jll available and the exact AtomDB prefix as ARGS[1].
-using Plasma, LibXSPEC_jll, SHA, Test
+using XRayPlasmaModels, LibXSPEC_jll, SHA, Test
 
 const XSFUNCTIONS = LibXSPEC_jll.libXSFunctions
 const XSUTIL = LibXSPEC_jll.libXSUtil

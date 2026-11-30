@@ -1,4 +1,4 @@
-module Plasma
+module XRayPlasmaModels
 
 import FITSFiles
 using FITSFiles: Bintable, HDU, fits

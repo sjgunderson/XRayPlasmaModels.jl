@@ -1,5 +1,5 @@
-import Plasma: Nei, Rnei, Equil
-using Plasma: NEI_INDEX, evaluate_nei!, require_nei
+import XRayPlasmaModels: Nei, Rnei, Equil
+using XRayPlasmaModels: NEI_INDEX, evaluate_nei!, require_nei
 
 abstract type AbstractNEIModel{T} <: AbstractSpectralModel{T,Additive} end
 

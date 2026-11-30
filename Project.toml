@@ -1,4 +1,4 @@
-name = "Plasma"
+name = "XRayPlasmaModels"
 uuid = "a497fba4-8e4a-4d48-a255-821d663a9d7a"
 version = "0.1.0"
 
@@ -12,7 +12,7 @@ Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
 SpectralFitting = "f2c56810-742e-4b72-8bf4-27af3bb81a12"
 
 [extensions]
-PlasmaSpectralFittingExt = "SpectralFitting"
+XRayPlasmaModelsSpectralFittingExt = "SpectralFitting"
 
 [compat]
 FITSFiles = "0.3.2"

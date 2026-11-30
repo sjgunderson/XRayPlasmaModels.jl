@@ -1,0 +1,87 @@
+name: Validate the XRayPlasmaModels package name
+
+on:
+  push:
+    branches: [atomdb-nei]
+    paths: ['.github/workflows/validate-package-rename.yml']
+
+permissions:
+  contents: read
+  statuses: write
+
+env:
+  JULIA_PKG_PRECOMPILE_AUTO: '0'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.10'
+
+      - name: Develop and import from an analysis project
+        id: develop
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/old-name" HEAD^
+          julia --project="$RUNNER_TEMP/analysis" -e '
+            using Pkg
+            Pkg.develop(path=ARGS[1])
+            @assert haskey(Pkg.project().dependencies, "Plasma")
+            Pkg.rm("Plasma")
+            Pkg.develop(path=pwd())
+            @assert Pkg.project().dependencies["XRayPlasmaModels"] == Base.UUID("a497fba4-8e4a-4d48-a255-821d663a9d7a")
+            using XRayPlasmaModels
+            @assert nameof(XRayPlasmaModels) === :XRayPlasmaModels
+            @assert isdefined(XRayPlasmaModels, :Nei)
+          ' "$RUNNER_TEMP/old-name" 2>&1 | tee "$RUNNER_TEMP/rename-develop.log"
+
+      - name: Run the package tests
+        id: unit
+        run: julia --project -e 'using Pkg; Pkg.test()' 2>&1 | tee "$RUNNER_TEMP/rename-unit.log"
+
+      - name: Check the renamed SpectralFitting extension
+        id: fitting
+        run: |
+          julia --project="$RUNNER_TEMP/analysis" -e '
+            using Pkg
+            Pkg.Registry.add(Pkg.RegistrySpec(url="https://github.com/astro-group-bristol/AstroRegistry"))
+            Pkg.add([Pkg.PackageSpec(name="SpectralFitting", version="0.7.4"), Pkg.PackageSpec(name="FITSIO", version="0.17")])
+            using XRayPlasmaModels, SpectralFitting
+            @assert Base.get_extension(XRayPlasmaModels, :XRayPlasmaModelsSpectralFittingExt) !== nothing
+            include("test/spectralfitting.jl")
+          ' 2>&1 | tee "$RUNNER_TEMP/rename-fitting.log"
+
+      - name: Report verification
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEVELOP: ${{ steps.develop.outcome }}
+          UNIT: ${{ steps.unit.outcome }}
+          FITTING: ${{ steps.fitting.outcome }}
+        run: |
+          state=failure
+          if [[ "$DEVELOP" == success && "$UNIT" == success && "$FITTING" == success ]]; then state=success; fi
+          report() {
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context="$1" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          report "Rename develop $DEVELOP / unit $UNIT / extension $FITTING"
+          if [[ "$state" == failure ]]; then
+            for label in develop unit fitting; do
+              log="$RUNNER_TEMP/rename-$label.log"
+              [[ -f "$log" ]] || continue
+              i=0
+              while IFS= read -r line; do
+                i=$((i+1))
+                report "Rename $label $i: ${line:0:78}"
+              done < <(grep -aE 'ERROR:|LoadError:|UndefVarError:|MethodError:|ArgumentError:|Test Failed|Error During Test|Expression:' "$log" | head -10 | LC_ALL=C tr -cd '\11\12\40-\176')
+            done
+          fi

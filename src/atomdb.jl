@@ -115,10 +115,10 @@ function AtomDB{C,E,F}(prefix::AbstractString; eigenfile = nothing,
 end
 
 """
-    Plasma.load(AtomDB, prefix; constants=:codata2022)
-    Plasma.load(AtomDB, linefile, cocofile; constants=:codata2022)
-    Plasma.load(AtomDB, prefix; eigenfile)
-    Plasma.load(AtomDB; nei, eigenfile)
+    XRayPlasmaModels.load(AtomDB, prefix; constants=:codata2022)
+    XRayPlasmaModels.load(AtomDB, linefile, cocofile; constants=:codata2022)
+    XRayPlasmaModels.load(AtomDB, prefix; eigenfile)
+    XRayPlasmaModels.load(AtomDB; nei, eigenfile)
 
 Open CIE and/or NEI emissivity tables. With a prefix and an eigenvector file,
 look for CIE and NEI tables under the same prefix. Use `nei` to supply a

@@ -36,7 +36,7 @@ end
         longer = nextfloat(shorter)
         prefix = write_test_apec(joinpath(dir, "rounded"); wavelengths = Float32[shorter, longer, 1])
         db = AtomDB{Float32,Float32,Float32}(prefix)
-        lines = Plasma.temperature_lines(db, 1)
+        lines = XRayPlasmaModels.temperature_lines(db, 1)
         @test lines.energies[1] == lines.energies[2]
         @test lines.elements[1:2] == [26, 1]
 

@@ -1,4 +1,4 @@
-using Plasma, SpectralFitting, Test
+using XRayPlasmaModels, SpectralFitting, Test
 
 include("fixtures.jl")
 
@@ -66,7 +66,7 @@ end
     end
 end
 
-@testset "Rank lines from a Plasma model" begin
+@testset "Rank lines from an XRayPlasmaModels model" begin
     mktempdir() do dir
         db = AtomDB{Float64,Float64,Float64}(write_test_apec(joinpath(dir, "model_lines")))
         model = Vapec(db; kT = 2.0, Fe = 0.25, redshift = 0.1, K = 0.01)
@@ -230,7 +230,7 @@ end
 @testset "SpectralFitting NEI models with a shared AtomDB handle" begin
     mktempdir() do dir
         prefix = write_test_apec(joinpath(dir, "shared"))
-        db = Plasma.load(AtomDB, prefix; eigenfile = write_test_nei(prefix))
+        db = XRayPlasmaModels.load(AtomDB, prefix; eigenfile = write_test_nei(prefix))
         edges = [1.0, 4.0, 8.0, 13.0]
         @test invokemodel(edges, Apec(db; kT = 2.0)) ==
             invokemodel(edges, Apec(AtomDB(prefix); kT = 2.0))

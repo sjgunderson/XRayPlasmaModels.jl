@@ -1,10 +1,10 @@
-module PlasmaSpectralFittingExt
+module XRayPlasmaModelsSpectralFittingExt
 
-using Plasma: AtomDB, ApecOptions, ELEMENT_NAMES, VAPEC_NAMES, apec_options,
+using XRayPlasmaModels: AtomDB, ApecOptions, ELEMENT_NAMES, VAPEC_NAMES, apec_options,
     element_parameters, evaluate_cie!, tied_abundances, partial_abundances, line_search_temperature,
     SpectrumCache, spectrum_cache, VAPEC_INDEX, DEM_INDEX
-import Plasma: Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
-import Plasma: find_lines, line_model_state, cache_value, cache_constant
+import XRayPlasmaModels: Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
+import XRayPlasmaModels: find_lines, line_model_state, cache_value, cache_constant
 using SpectralFitting: AbstractSpectralModel, Additive, FitParam
 import SpectralFitting
 

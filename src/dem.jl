@@ -67,7 +67,7 @@ function cempow_sampling(alpha, Tmax)
 end
 
 function dem_options(table, trace, thermal, nH, switch)
-    switch == 2 || throw(ArgumentError("Plasma.jl implements the AtomDB CIE backend (switch=2)"))
+    switch == 2 || throw(ArgumentError("XRayPlasmaModels.jl implements the AtomDB CIE backend (switch=2)"))
     isfinite(nH) && nH > 0 || throw(DomainError(nH, "nH must be positive and finite"))
     return apec_options(table, trace, thermal, DEM_INDEX)
 end
