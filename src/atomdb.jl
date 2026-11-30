@@ -159,8 +159,52 @@ function read_atomdb_hdus(path)
     isfile(path) || throw(ArgumentError("AtomDB file does not exist: $path"))
     # Index headers now and defer table data until it is requested.
     return open(path, "r") do io
-        fits(io; scale = false)
+        try
+            fits(io; scale = false)
+        catch error
+            # FITSFiles 0.3.2 interprets a legal one-axis TDIM '(n)' as a
+            # scalar rather than a tuple. Retry with normalized TDIM values.
+            if !(error isa MethodError && error.f === convert &&
+                    error.args[1] === Tuple && error.args[2] isa Integer)
+                rethrow()
+            end
+            seekstart(io)
+            read_atomdb_hdus_with_vector_dims(io, path)
+        end
     end
+end
+
+function read_atomdb_hdus_with_vector_dims(io, path)
+    hdus = HDU[]
+    modified_at = stat(io).mtime
+    while !eof(io)
+        cards, mandatory, reserved = read(io, FITSFiles.Card)
+        type = FITSFiles.typeofhdu(mandatory)
+        if type === Bintable
+            for (name, value) in reserved
+                if startswith(name, "TDIM") && value isa AbstractString
+                    dimension = match(r"^\(\s*(\d+)\s*\)$", strip(value))
+                    if !isnothing(dimension)
+                        reserved[name] = "(" * only(dimension.captures) * ",)"
+                    end
+                end
+            end
+        end
+        format = FITSFiles.DataFormat(type, missing, mandatory)
+        cards = FITSFiles.verify!(type, cards, format, mandatory)
+        fields = FITSFiles.FieldFormat(type, format, reserved, missing)
+        data = if format.leng > 0
+            start = position(io)
+            bytes = sizeof(format.type) * format.leng
+            block = FITSFiles.BLOCKLEN
+            seek(io, start + block * cld(bytes, block))
+            FITSFiles.LazyArray(path, modified_at, start, format, fields, (; scale = false))
+        else
+            missing
+        end
+        push!(hdus, HDU{type}(cards, data))
+    end
+    return hdus
 end
 
 function read_atomdb_index(path, count_column)
@@ -228,7 +272,7 @@ function read_continua(hdu::HDU{Bintable}, path, index, ::Type{T}) where {T<:Abs
 end
 
 function read_continuum_rows!(continua::Vector{Tuple{Int,Continuum{T}}}, cards, data,
-        elements, keys, path, index) where {T}
+        elements, component_indices, path, index) where {T}
     isempty(elements) && return continua
     for (count_column, energy_column, density_column) in (
             ("N_Cont", "E_Cont", "Continuum"), ("N_Pseudo", "E_Pseudo", "Pseudo"))
@@ -251,7 +295,7 @@ function read_continuum_rows!(continua::Vector{Tuple{Int,Continuum{T}}}, cards, 
                     !all(x -> isfinite(x) && x >= 0, f)
                 throw(ArgumentError("Invalid $density_column data at temperature index $index in $path"))
             end
-            push!(continua, (Int(keys[i]), Continuum(e, f)))
+            push!(continua, (Int(component_indices[i]), Continuum(e, f)))
         end
     end
     return continua

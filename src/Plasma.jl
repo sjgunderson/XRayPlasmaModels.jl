@@ -1,5 +1,6 @@
 module Plasma
 
+import FITSFiles
 using FITSFiles: Bintable, HDU, fits
 using PhysicalConstants: CODATA2022
 using SpecialFunctions: erf

@@ -3,7 +3,7 @@ name: Validate initial AtomDB NEI models
 on:
   push:
     branches: [atomdb-nei]
-    paths: ['.github/workflows/validate-nei-branch.yml']
+    paths: ['src/**', 'ext/**', 'test/**', '.github/workflows/validate-nei-branch.yml']
 
 permissions:
   contents: read

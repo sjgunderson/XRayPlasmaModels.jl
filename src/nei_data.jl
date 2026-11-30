@@ -49,7 +49,7 @@ function load_nei_data(::Type{NEIData{C,E,F}}, nei, eigenfile) where {C,E,F}
     eigen_hdus = read_eigen_index(eigenpath)
     slices = Vector{Union{Nothing,NEITemperatureSlice{C,E,F}}}(nothing, length(temperatures))
     balances = Vector{Union{Nothing,IonBalanceTable}}(nothing, length(ELEMENT_NAMES))
-    return NEIData(linepath, continuum_path, eigenpath, temperatures, lines, continua, eigen_hdus,
+    return NEIData{C,E,F}(linepath, continuum_path, eigenpath, temperatures, lines, continua, eigen_hdus,
         slices, balances, ReentrantLock())
 end
 
@@ -59,7 +59,7 @@ ion_position(z, stage) = div((z - 1) * (z + 2), 2) + stage
 function read_nei_lines(hdu::HDU{Bintable}, path, index, ::Type{NEILines{E,F}},
         constants) where {E,F}
     data = hdu.data
-    ismissing(data) && return NEILines{E,F}(E[], F[], UInt8[], Int[]), Int[]
+    ismissing(data) && return (NEILines{E,F}(E[], F[], UInt8[], Int[]), Int[])
     cards = hdu.cards
     wavelength = atomdb_column(data, cards, "Lambda")
     emissivity = atomdb_column(data, cards, "Epsilon")
@@ -86,7 +86,7 @@ valid_driver((z, stage)) =
 function read_nei_continua(hdu::HDU{Bintable}, path, index, ::Type{T}) where {T}
     continua = Tuple{Int,Continuum{T}}[]
     data = hdu.data
-    ismissing(data) && return continua, Int[]
+    ismissing(data) && return (continua, Int[])
     elements = atomdb_column(data, hdu.cards, "Z")
     stages = atomdb_column(data, hdu.cards, "rmJ")
     if !all(valid_driver, zip(elements, stages))
