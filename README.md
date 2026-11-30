@@ -1,6 +1,6 @@
-# Plasma.jl
+# XRayPlasmaModels.jl
 
-Plasma.jl evaluates single-temperature APEC, multi-temperature emission-measure
+XRayPlasmaModels.jl evaluates single-temperature APEC, multi-temperature emission-measure
 distributions, and cooling-flow models in Julia using AtomDB's precomputed
 collisional ionization equilibrium (CIE) emissivities. Supply the matching
 `*_line.fits` and `*_coco.fits` files from AtomDB or an XSPEC installation.
@@ -23,18 +23,28 @@ and take `norm`. The uppercase constructors create additive models for
 SpectralFitting.jl and take `K`. The family tables below list the available
 abundance and line-broadening variants.
 
+## Use a local checkout
+
+Develop the checkout from the Julia environment where you want to use the package.
+
+```julia
+using Pkg
+Pkg.develop(path="/path/to/XRayPlasmaModels.jl")
+using XRayPlasmaModels
+```
+
 ## Evaluate a spectrum
 
 ```julia
-using Plasma
+using XRayPlasmaModels
 
 # Reads /path/to/apec_v3.0.9_line.fits and /path/to/apec_v3.0.9_coco.fits.
-db = Plasma.load(AtomDB, "/path/to/apec_v3.0.9")
+db = XRayPlasmaModels.load(AtomDB, "/path/to/apec_v3.0.9")
 edges = range(0.3, 8.0; length = 2001)  # observed energy edges in keV
 flux = apec(edges, db; kT = 0.8, abundance = 0.5, redshift = 0.01, norm = 1e-3)
 ```
 
-Use `Plasma.load(AtomDB, linefile, cocofile)` to specify the two FITS paths.
+Use `XRayPlasmaModels.load(AtomDB, linefile, cocofile)` to specify the two FITS paths.
 Use `AtomDB{Float64,Float64,Float64}` as the first argument to select Float64
 storage for continuum values, line energies, and line emissivities. The
 `AtomDB(prefix)` and `AtomDB(linefile, cocofile)` constructors also work.
@@ -52,7 +62,7 @@ spectrum.
 ## Fit with SpectralFitting.jl
 
 ```julia
-using Plasma, SpectralFitting
+using XRayPlasmaModels, SpectralFitting
 
 model = Apec(db; kT = 0.8, K = 1e-3, abundance = FitParam(0.5), redshift = 0.01)
 flux = invokemodel(edges, model)
@@ -118,6 +128,95 @@ Element and velocity parameters start frozen when supplied as numbers. Pass a
 The direct `vvapec` and `bvvapec` functions accept `K` for potassium and
 `norm` for normalization.
 
+## NEI plasma models
+
+The AtomDB NEI implementation supports ionization from neutral metals (`nei`),
+evolution from an initial equilibrium (`rnei`), generalized ionization (`gnei`),
+plane-parallel shocks (`pshock`, `npshock`), Sedov–Taylor remnants (`sedov`),
+and equilibrium synthesis (`equil`).
+Load the AtomDB 3.x NEI emissivity pair
+(`*_nei_line.fits`, `*_nei_comp.fits`) and an uncompressed eigenvector FITS
+file from the corresponding AtomDB/XSPEC data release.
+
+```julia
+db = XRayPlasmaModels.load(AtomDB, "/path/to/apec_v3.1.3"; eigenfile = "/path/to/eigen_v3.1.0.fits")
+flux = nei(edges, db; kT = 0.8, tau = 3e10, abundance = 0.5, norm = 1e-3)
+recombining = Rnei(db; kT = 0.8, kT_init = 3.0, tau = FitParam(3e10), K = 1e-3)
+```
+
+This call also opens the CIE pair if it is present under the same prefix.
+Use `XRayPlasmaModels.load(AtomDB; nei=prefix, eigenfile=path)` to open only the NEI
+data, or set `nei=(line_path, continuum_path)` for explicit NEI filenames.
+The two emissivity sets have separate lazy caches.
+
+Temperatures are in keV and `tau` is the electron-density-integrated age
+in s cm⁻³. Direct evaluations take `norm`, and SpectralFitting constructors
+take `K`. The base evaluators also have in-place forms such as `gnei!` and
+`pshock!` that write into a supplied output vector.
+
+| Family | Standalone evaluators | SpectralFitting constructors |
+| --- | --- | --- |
+| Ionizing | `nei`, `vnei`, `vvnei`, `bnei`, `bvnei`, `bvvnei` | `Nei`, `Vnei`, `Vvnei`, `Bnei`, `Bvnei`, `Bvvnei` |
+| Recombining | `rnei`, `vrnei`, `vvrnei`, `brnei`, `bvrnei`, `bvvrnei` | `Rnei`, `Vrnei`, `Vvrnei`, `Brnei`, `Bvrnei`, `Bvvrnei` |
+| Generalized ionizing | `gnei`, `vgnei`, `vvgnei`, `bgnei`, `bvgnei`, `bvvgnei` | `Gnei`, `Vgnei`, `Vvgnei`, `Bgnei`, `Bvgnei`, `Bvvgnei` |
+| Plane-parallel shock | `pshock`, `vpshock`, `vvpshock`, `bpshock`, `bvpshock`, `bvvpshock` | `Pshock`, `Vpshock`, `Vvpshock`, `Bpshock`, `Bvpshock`, `Bvvpshock` |
+| Unequal-temperature plane-parallel shock | `npshock`, `vnpshock`, `vvnpshock`, `bnpshock`, `bvnpshock`, `bvvnpshock` | `Npshock`, `Vnpshock`, `Vvnpshock`, `Bnpshock`, `Bvnpshock`, `Bvvnpshock` |
+| Sedov–Taylor remnant | `sedov`, `vsedov`, `vvsedov`, `bsedov`, `bvsedov`, `bvvsedov` | `Sedov`, `Vsedov`, `Vvsedov`, `Bsedov`, `Bvsedov`, `Bvvsedov` |
+| Equilibrium | `equil`, `vequil`, `bequil`, `bvequil` | `Equil`, `Vequil`, `Bequil`, `Bvequil` |
+
+The base variants tie C, N, O, Ne, Mg, Si, S, Ar, Ca, Fe, and Ni to
+`abundance`. The `v` variants expose those elements and He independently.
+The `v` variants of the ionizing, recombining, and shock models also expose
+`H`. Set `H=0` to omit hydrogen emission.
+The `vv` variants expose all elements from H through Zn. Use `K_abundance` for
+potassium in SpectralFitting and `K` in standalone evaluations.
+`abundance_table` selects the reference table, and `trace_abundance` sets the
+multipliers for elements without an explicit abundance parameter.
+
+Only the `b` variants offer `velocity`, a Gaussian sigma in km/s.
+They enable thermal line broadening by default. Set `thermal_broadening=false`
+for velocity-only broadening.
+
+```julia
+model = Bvrnei(db; kT=0.8, kT_init=3.0, Fe=FitParam(0.4), velocity=200.0)
+```
+
+For `Gnei`, `kT` selects the emissivities and `kT_ave` is the
+ionization-age-averaged temperature used for the charge-state calculation.
+The two temperatures are in keV. Setting them equal gives the same spectrum
+as `Nei` at the same `tau`.
+
+For `Pshock`, `tau_low` and `tau_high` bound the ionization ages in s cm⁻³.
+The model averages ion populations over that interval with uniform emission
+measure per unit age and uses a single `kT` for the emitted spectrum. Equal
+bounds give the single-age `Nei` spectrum. In SpectralFitting, `tau_low`
+defaults to zero and starts frozen, and `tau_high` defaults to `1e11`.
+
+```julia
+generalized = Gnei(db; kT=0.8, kT_ave=1.4, tau=3e10, K=1e-3)
+shock = Bvpshock(db; kT=0.8, tau_high=3e11, Fe=FitParam(0.4), velocity=200.0, K=1e-3)
+```
+
+For `Npshock` and `Sedov`, `kT` is the mean shock temperature and `kT_e`
+is the electron temperature immediately behind the shock, both in keV.
+As in XSPEC, the larger input is interpreted as the mean shock temperature.
+The models propagate the ion populations along the sampled electron-temperature
+histories. With equal temperatures, `Npshock` reduces to `Pshock` at the same
+age bounds. `Sedov` uses `tau`, the current postshock electron density times
+the remnant age, and integrates spectra over the remnant's emission measure.
+
+`Sedov` also requires the `sedov.fits` profile from the
+[XSPEC model data](https://heasarc.gsfc.nasa.gov/docs/software/xspec/modeldata.html).
+Pass it to the AtomDB loader as `sedovfile`. The same database handle can
+serve the other NEI families.
+
+```julia
+db = XRayPlasmaModels.load(AtomDB, "/path/to/apec_v3.1.3";
+    eigenfile="/path/to/eigen_v3.1.0.fits", sedovfile="/path/to/sedov.fits")
+plane = Npshock(db; kT=1.0, kT_e=0.5, tau_high=3e11, K=1e-3)
+remnant = Bvsedov(db; kT=1.0, kT_e=0.5, tau=3e11, Fe=FitParam(0.4), velocity=200.0, K=1e-3)
+```
+
 ## Multi-temperature models
 
 | Family | SpectralFitting constructors | Standalone evaluators |
@@ -129,7 +228,7 @@ The direct `vvapec` and `bvvapec` functions accept `K` for potassium and
 1.0 keV, 0.1, and 0.25, respectively. The XSPEC
 sampling integrates `T^(1/inv_slope)` in 51 intervals of width
 `(Tmax - Tmin)/50`, including the final interval above `Tmax`. Its weights sum
-to 1. When `beta=1`, Plasma uses the single-temperature limit at `Tmax`.
+to 1. When `beta=1`, XRayPlasmaModels uses the single-temperature limit at `Tmax`.
 
 `Cempow` takes the power-law exponent `alpha` and `Tmax`, which default to
 1.0 and 1.0 keV. It steps down from `Tmax` by 0.1 dex and keeps samples
@@ -177,7 +276,7 @@ cooler contributions. The default `slope=0.0` gives ordinary isobaric cooling fl
 Numeric slopes are frozen in SpectralFitting. Use `slope=FitParam(0.5)` to
 fit the slope.
 
-Plasma.jl uses AtomDB for both the spectra and the bolometric emissivity.
+XRayPlasmaModels.jl uses AtomDB for both the spectra and the bolometric emissivity.
 XSPEC's legacy [`cflow` model](https://heasarc.gsfc.nasa.gov/docs/software/xspec/manual/XSmodelCflow.html)
 uses a fixed 10⁷ K pivot and a Raymond–Smith table.
 
@@ -225,7 +324,7 @@ local_flux = invokemodel(edges, local_model)
 ## Search AtomDB emission lines
 
 Use the same `AtomDB` object that supplies the spectra. Give an energy or
-wavelength interval and either a temperature or a native Plasma.jl model.
+wavelength interval and either a temperature or a native XRayPlasmaModels.jl model.
 The search reads the CIE line tables and caches the transition IDs for the
 temperatures it visits. A temperature-only search can run without loading
 continuum slices.
@@ -264,12 +363,12 @@ properties and Einstein A values require separate AtomDB atomic data files.
 
 Run `julia --project -e 'using Pkg; Pkg.instantiate(); Pkg.test()'` to check the
 FITS loader, binning, interpolation, redshift, and abundance scaling against
-synthetic tables. In an environment with Plasma, SpectralFitting, and FITSIO installed,
+synthetic tables. In an environment with XRayPlasmaModels, SpectralFitting, and FITSIO installed,
 run `julia test/spectralfitting.jl` to check the additive model interface.
 The tests use FITSIO to write the synthetic tables.
 
 For a direct comparison, run `julia test/xspec_parity.jl /path/to/apec_v3.0.9`
-in an environment with Plasma and `LibXSPEC_jll` installed. The comparison pins
+in an environment with XRayPlasmaModels and `LibXSPEC_jll` installed. The comparison pins
 both evaluators to the supplied FITS pair, reports checksums and the XSPEC
 library package version, and checks the bin-by-bin agreement on broad and
 fine grating grids for plain APEC. The package tests also cover element

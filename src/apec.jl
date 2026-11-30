@@ -85,6 +85,19 @@ end
 
 function evaluate_cie!(output::AbstractVector, edges::AbstractVector, db, abundances, options, emission;
         redshift, normalization_redshift = redshift, norm = 1.0, velocity, cache = nothing)
+    require_cie(db)
+    validate_spectrum_inputs(output, edges, abundances, redshift, norm, velocity)
+    if !add_cached_emission!(output, edges, db, abundances, options, emission, redshift, velocity, cache)
+        source_edges, centers, widths = source_grid(edges, redshift)
+        scales = abundance_scales(abundances, options)
+        fill!(output, zero(eltype(output)))
+        add_emission!(output, source_edges, centers, widths, db, emission, scales, options.thermal, velocity)
+    end
+    output .*= 1.0e14 * norm / (1.0 + normalization_redshift)
+    return output
+end
+
+function validate_spectrum_inputs(output, edges, abundances, redshift, norm, velocity)
     Base.require_one_based_indexing(output, edges)
     length(edges) >= 2 || throw(ArgumentError("At least two energy edges are required"))
     length(output) == length(edges) - 1 ||
@@ -101,15 +114,7 @@ function evaluate_cie!(output::AbstractVector, edges::AbstractVector, db, abunda
     if !(0 <= velocity && isfinite(velocity))
         throw(DomainError(velocity, "Velocity broadening must be nonnegative and finite"))
     end
-
-    if !add_cached_emission!(output, edges, db, abundances, options, emission, redshift, velocity, cache)
-        source_edges, centers, widths = source_grid(edges, redshift)
-        scales = abundance_scales(abundances, options)
-        fill!(output, zero(eltype(output)))
-        add_emission!(output, source_edges, centers, widths, db, emission, scales, options.thermal, velocity)
-    end
-    output .*= 1.0e14 * norm / (1.0 + normalization_redshift)
-    return output
+    return nothing
 end
 
 abundance_scales(abundances, options) = map(*, promote(abundances...), options.ratios)
@@ -248,6 +253,7 @@ end
 
 function add_lines!(output, edges, lines, coefficients, columns)
     energies, emissivities = lines.energies, lines.emissivities
+    drivers = line_drivers(lines)
     firstline = searchsortedfirst(energies, first(edges))
     lastline = searchsortedlast(energies, last(edges))
     firstline > lastline && return nothing
@@ -258,7 +264,7 @@ function add_lines!(output, edges, lines, coefficients, columns)
             i += 1
         end
         z = lines.elements[j]
-        output[i, spectrum_column_index(columns, z)] += coefficients[z] * emissivities[j]
+        output[i, spectrum_column_index(columns, z)] += coefficients[drivers[j]] * emissivities[j]
     end
     return nothing
 end

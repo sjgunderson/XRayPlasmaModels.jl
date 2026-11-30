@@ -1,4 +1,4 @@
-using Plasma
+using XRayPlasmaModels
 using Test
 
 include("fixtures.jl")
@@ -43,10 +43,10 @@ include("fixtures.jl")
         @test_throws DomainError apec(edges, db; kT = NaN)
         missing_prefix = joinpath(dir, "missing")
         @test_throws ArgumentError AtomDB(missing_prefix)
-        @test_throws ArgumentError Plasma.load(AtomDB, missing_prefix)
+        @test_throws ArgumentError XRayPlasmaModels.load(AtomDB, missing_prefix)
         mismatched = write_test_apec(joinpath(dir, "mismatched"); continuum_temperatures = Float32[1, 4])
         @test_throws ArgumentError AtomDB(mismatched)
-        @test_throws ArgumentError Plasma.load(AtomDB, mismatched * "_line.fits", mismatched * "_coco.fits")
+        @test_throws ArgumentError XRayPlasmaModels.load(AtomDB, mismatched * "_line.fits", mismatched * "_coco.fits")
     end
 end
 
@@ -76,13 +76,13 @@ end
                     (AtomDB{Float64,Float64,Float64}(prefix * "_line.fits", prefix * "_coco.fits"),
                         Float64, Float64, Float64))
                 @test all(isnothing, db.slices) && all(isnothing, db.line_lists)
-                lines = Plasma.temperature_lines(db, 1)
-                @test lines isa Plasma.Lines{E,F}
-                @test eltype(db.line_lists) === Union{Nothing,Plasma.Lines{E,F}}
+                lines = XRayPlasmaModels.temperature_lines(db, 1)
+                @test lines isa XRayPlasmaModels.Lines{E,F}
+                @test eltype(db.line_lists) === Union{Nothing,XRayPlasmaModels.Lines{E,F}}
                 @test isnothing(db.slices[1])
-                slice = Plasma.temperature_slice(db, 1)
+                slice = XRayPlasmaModels.temperature_slice(db, 1)
                 @test slice.lines === lines
-                @test eltype(slice.continua) === Tuple{Int,Plasma.Continuum{C}}
+                @test eltype(slice.continua) === Tuple{Int,XRayPlasmaModels.Continuum{C}}
                 @test eltype(db.slices) === Union{Nothing,typeof(slice)}
                 @test apec(edges, db; kT = 2.0) ≈ reference
             end
@@ -98,8 +98,8 @@ end
             for db_type in (AtomDB, AtomDB{Float64,Float64,Float64})
                 reference = db_type(prefix)
                 expected = apec(edges, reference; kT = 2.0)
-                from_prefix = Plasma.load(db_type, prefix)
-                from_paths = Plasma.load(db_type, reference.linefile, reference.cocofile)
+                from_prefix = XRayPlasmaModels.load(db_type, prefix)
+                from_paths = XRayPlasmaModels.load(db_type, reference.linefile, reference.cocofile)
                 for db in (from_prefix, from_paths)
                     @test typeof(db) === typeof(reference)
                     @test db.temperatures == reference.temperatures
@@ -114,9 +114,9 @@ end
 @testset "Continuum sampled at bin midpoints" begin
     # The first midpoint equals the first node. The second bin straddles an
     # internal node, where midpoint sampling differs from an exact integral.
-    continuum = Plasma.Continuum(Float32[2, 3, 4], Float32[1, 3, 1])
+    continuum = XRayPlasmaModels.Continuum(Float32[2, 3, 4], Float32[1, 3, 1])
     flux = zeros(3)
-    Plasma.add_continuum!(flux, [2.0, 3.5, 5.0], [2.0, 2.0, 1.0], continuum, 1.0)
+    XRayPlasmaModels.add_continuum!(flux, [2.0, 3.5, 5.0], [2.0, 2.0, 1.0], continuum, 1.0)
     @test isapprox(flux, [2.0, 4.0, 0.0])
 end
 
@@ -167,15 +167,15 @@ end
     @test solar_abundances(:felc).Fe == 1.26e-4
     @test_throws ArgumentError solar_abundances(:unknown)
 
-    constants = Plasma.LEGACY_CONSTANTS
-    thermal = Plasma.line_width_fractions(1.0, true, 0.0, constants)
-    mixed = Plasma.line_width_fractions(1.0, true, 300.0, constants)
-    @test isapprox(thermal[1] / thermal[26], sqrt(Plasma.ATOMIC_MASSES[26] / Plasma.ATOMIC_MASSES[1]))
+    constants = XRayPlasmaModels.LEGACY_CONSTANTS
+    thermal = XRayPlasmaModels.line_width_fractions(1.0, true, 0.0, constants)
+    mixed = XRayPlasmaModels.line_width_fractions(1.0, true, 300.0, constants)
+    @test isapprox(thermal[1] / thermal[26], sqrt(XRayPlasmaModels.ATOMIC_MASSES[26] / XRayPlasmaModels.ATOMIC_MASSES[1]))
     @test isapprox(mixed[26], hypot(thermal[26], 300.0 / constants.light_speed_km_s))
-    lines = Plasma.Lines([5.0], Float32[2.0], UInt8[26])
+    lines = XRayPlasmaModels.Lines([5.0], Float32[2.0], UInt8[26])
     out = zeros(4)
-    Plasma.add_broadened_lines!(out, [0.0, 4.5, 5.0, 5.5, 10.0], lines,
-        ntuple(_ -> 1.0, 30), 1.0, ntuple(_ -> 0.1, 30))
+    XRayPlasmaModels.add_broadened_lines!(out, [0.0, 4.5, 5.0, 5.5, 10.0], lines,
+        ntuple(_ -> 1.0, 30), ntuple(_ -> 0.1, 30), nothing)
     @test isapprox(out, [0.3173105078629141, 0.6826894921370859, 0.6826894921370859, 0.3173105078629141])
 end
 
@@ -183,3 +183,4 @@ include("constants.jl")
 include("dem.jl")
 include("cooling.jl")
 include("line_search.jl")
+include("nei.jl")

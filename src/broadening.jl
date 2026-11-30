@@ -16,6 +16,7 @@ end
 
 function add_broadened_lines!(output, edges, lines, coefficients, fractions, columns)
     energies = lines.energies
+    drivers = line_drivers(lines)
     radius_fraction = GAUSSIAN_SIGMAS * maximum(fractions)
     first_line = searchsortedfirst(energies, first(edges) / (1 + radius_fraction))
     last_line = radius_fraction < 1 ? searchsortedlast(energies, last(edges) / (1 - radius_fraction)) :
@@ -25,7 +26,7 @@ function add_broadened_lines!(output, edges, lines, coefficients, fractions, col
         z = lines.elements[j]
         sigma = center * fractions[z]
         column = spectrum_column_index(columns, z)
-        strength = coefficients[z] * lines.emissivities[j]
+        strength = coefficients[drivers[j]] * lines.emissivities[j]
         if iszero(sigma)
             if first(edges) <= center <= last(edges)
                 i = max(1, searchsortedfirst(edges, center) - 1)

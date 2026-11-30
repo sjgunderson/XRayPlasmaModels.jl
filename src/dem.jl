@@ -67,7 +67,7 @@ function cempow_sampling(alpha, Tmax)
 end
 
 function dem_options(table, trace, thermal, nH, switch)
-    switch == 2 || throw(ArgumentError("Plasma.jl implements the AtomDB CIE backend (switch=2)"))
+    switch == 2 || throw(ArgumentError("XRayPlasmaModels.jl implements the AtomDB CIE backend (switch=2)"))
     isfinite(nH) && nH > 0 || throw(DomainError(nH, "nH must be positive and finite"))
     return apec_options(table, trace, thermal, DEM_INDEX)
 end
@@ -83,6 +83,7 @@ dem_abundances(::Val{:full}, values, _options) = values
 # Collapse the DEM sampling onto the AtomDB temperature nodes. Temperature
 # interpolation, binning, and broadening are all linear in these weights.
 function dem_node_weights(db::AtomDB, sampling)
+    require_cie(db)
     sample_temperatures, emission_measures = sampling
     T = promote_type(Float64, eltype(sample_temperatures), eltype(emission_measures))
     temperatures = db.temperatures

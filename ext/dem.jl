@@ -1,6 +1,6 @@
-using Plasma: WDEM_VARIANTS, CEMPOW_VARIANTS, dem_options, dem_abundance_names, dem_abundances,
+using XRayPlasmaModels: WDEM_VARIANTS, CEMPOW_VARIANTS, dem_options, dem_abundance_names, dem_abundances,
     dem_node_weights, wdem_sampling, cempow_sampling
-import Plasma: Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem, Cempow, Vcempow, Bcempow, Bvcempow
+import XRayPlasmaModels: Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem, Cempow, Vcempow, Bcempow, Bvcempow
 
 abstract type AbstractDemModel{T} <: AbstractCIEModel{T} end
 abstract type AbstractWdemModel{T} <: AbstractDemModel{T} end

@@ -119,7 +119,7 @@ end
 
 function element_parameters(parameters, names)
     for name in keys(parameters)
-        name in names || throw(ArgumentError("This APEC variant has no abundance parameter named $name"))
+        name in names || throw(ArgumentError("This model has no abundance parameter named $name"))
     end
     return map(name -> get(parameters, name, 1.0), names)
 end
@@ -132,10 +132,10 @@ function tied_abundances(abundance, trace::Union{Float64,Int}, indices = VAPEC_I
     end
 end
 
-function partial_abundances(values, trace::Union{Float64,Int}, indices = VAPEC_INDEX)
-    trace_value = trace isa Int ? (trace == 1 ? 1.0 : values[indices[trace]]) : trace
+function partial_abundances(values, trace::Union{Float64,Int}, indices = VAPEC_INDEX; hydrogen = 1.0)
+    trace_value = trace isa Int ? (trace == 1 ? hydrogen : values[indices[trace]]) : trace
     return ntuple(30) do z
-        z == 1 && return 1.0
+        z == 1 && return hydrogen
         index = indices[z]
         return index == 0 ? trace_value : values[index]
     end

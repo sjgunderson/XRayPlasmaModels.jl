@@ -3,11 +3,11 @@
         prefix = write_test_apec(joinpath(dir, "constants"))
         legacy = AtomDB(prefix; constants = :legacy)
         db_type = AtomDB{Float32,Float64,Float32}
-        codata = Plasma.load(db_type, legacy.linefile, legacy.cocofile; constants = :codata2022)
+        codata = XRayPlasmaModels.load(db_type, legacy.linefile, legacy.cocofile; constants = :codata2022)
         @test AtomDB(prefix).constants === codata.constants
-        @test Plasma.load(AtomDB, prefix).constants === codata.constants
-        @test Plasma.load(db_type, legacy.linefile, legacy.cocofile).constants === codata.constants
-        @test Plasma.load(AtomDB, prefix; constants = :legacy).constants === legacy.constants
+        @test XRayPlasmaModels.load(AtomDB, prefix).constants === codata.constants
+        @test XRayPlasmaModels.load(db_type, legacy.linefile, legacy.cocofile).constants === codata.constants
+        @test XRayPlasmaModels.load(AtomDB, prefix; constants = :legacy).constants === legacy.constants
         @test_throws ArgumentError AtomDB(prefix; constants = :unknown)
 
         @test legacy.constants.kev_angstrom == 12.39841974
@@ -15,7 +15,7 @@
         @test isapprox(codata.constants.kev_per_kelvin, 8.61733326214518e-8; rtol = 1e-14)
         @test isapprox(codata.constants.kev_per_atomic_mass, 931494.103718569; rtol = 1e-14)
         @test isapprox(codata.constants.light_speed_km_s, 299792.458; rtol = 1e-14)
-        thermal_fe = Plasma.line_width_fractions(1.0, true, 0.0, codata.constants)[26]
+        thermal_fe = XRayPlasmaModels.line_width_fractions(1.0, true, 0.0, codata.constants)[26]
         @test isapprox(thermal_fe, sqrt(1 / (55.845 * 931494.103718569)); rtol = 1e-14)
 
         matches = map((legacy, codata)) do db

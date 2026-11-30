@@ -85,7 +85,7 @@ function line_abundance_scales(abundance_table, abundances)
     return scales
 end
 
-line_model_state(_db, _model) = throw(ArgumentError("Line ranking requires a native Plasma.jl SpectralFitting model"))
+line_model_state(_db, _model) = throw(ArgumentError("Line ranking requires a native XRayPlasmaModels.jl SpectralFitting model"))
 
 """
     find_lines(db, lo, hi; kT, unit=:angstrom, teunit=:keV, element=nothing,
@@ -99,7 +99,7 @@ wavelength interval. `unit` accepts Angstrom, nm, keV, or eV. `element` accepts
 a symbol, name such as `"Fe"`, atomic number, or a collection of these.
 `ion` accepts a spectroscopic stage or collection of stages.
 
-At a single `kT`, use Plasma.jl's temperature interpolation. A native
+At a single `kT`, use XRayPlasmaModels.jl's temperature interpolation. A native
 SpectralFitting component can be passed as the first argument or as the
 `model` keyword with its database. Model searches report intrinsic rest-frame
 emissivities using the component's abundances and relative temperature weights.
@@ -110,6 +110,7 @@ Return a vector of [`LineMatch`](@ref) values, ordered by wavelength unless
 function find_lines(db::AtomDB, lo::Real, hi::Real; kT = nothing, model = nothing,
         unit = :angstrom, teunit = :keV, element = nothing, ion = nothing,
         brightest = nothing, min_emissivity::Real = 0.0, abundance_table = nothing, abundances = nothing)
+    require_cie(db)
     isfinite(lo) && isfinite(hi) && 0 < lo < hi ||
         throw(ArgumentError("Line search bounds must be finite and satisfy 0 < lo < hi"))
     isfinite(min_emissivity) && min_emissivity >= 0 ||
@@ -122,7 +123,7 @@ function find_lines(db::AtomDB, lo::Real, hi::Real; kT = nothing, model = nothin
     elements = line_selection(element, line_atomic_number)
     ions = line_selection(ion, line_ion_stage)
     weights, scales = if isnothing(model)
-        isnothing(kT) && throw(ArgumentError("Specify kT or a native Plasma.jl model to search the CIE tables"))
+        isnothing(kT) && throw(ArgumentError("Specify kT or a native XRayPlasmaModels.jl model to search the CIE tables"))
         temperature = line_search_temperature(kT, teunit, db.constants)
         dem_node_weights(db, ((temperature,), (1.0,))), line_abundance_scales(abundance_table, abundances)
     else
@@ -182,6 +183,7 @@ photons cm³ s⁻¹. A match supplies the ID for a new evaluation at the request
 scalar or vector `kT`. Missing transitions contribute zero.
 """
 function line_emissivity(db::AtomDB, id::LineID, kT::Real; teunit = :keV, abundance_table = :angr, abundances = nothing)
+    require_cie(db)
     temperature = line_search_temperature(kT, teunit, db.constants)
     scales = line_abundance_scales(abundance_table, abundances)
     lower, upper, fraction = temperature_bracket(db.temperatures, temperature)

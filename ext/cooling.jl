@@ -1,8 +1,8 @@
-using Plasma: COOLFLOW_VARIANTS, CPH_VARIANTS, LOCAL_COOLFLOW_VARIANTS, LOCAL_CPH_VARIANTS,
+using XRayPlasmaModels: COOLFLOW_VARIANTS, CPH_VARIANTS, LOCAL_COOLFLOW_VARIANTS, LOCAL_CPH_VARIANTS,
     COOLING_NTEMPS, CPH_LIMITS, CoolingCosmology, CoolingOptions, LocalCoolingOptions,
     cooling_norm_redshift, cooling_weights
-import Plasma: Coolflow, Vcoolflow, Bcoolflow, Bvcoolflow, Cph, Vcph, Bcph, Bvcph
-import Plasma: LocalCoolflow, LocalVcoolflow, LocalBcoolflow, LocalBvcoolflow,
+import XRayPlasmaModels: Coolflow, Vcoolflow, Bcoolflow, Bvcoolflow, Cph, Vcph, Bcph, Bvcph
+import XRayPlasmaModels: LocalCoolflow, LocalVcoolflow, LocalBcoolflow, LocalBvcoolflow,
     LocalCph, LocalVcph, LocalBcph, LocalBvcph
 
 abstract type AbstractCoolingModel{T} <: AbstractCIEModel{T} end

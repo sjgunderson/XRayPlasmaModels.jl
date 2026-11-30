@@ -9,6 +9,8 @@ struct Lines{E<:AbstractFloat,F<:AbstractFloat}
     elements::Vector{UInt8}
 end
 
+line_drivers(lines::Lines) = lines.elements
+
 """
     LineID(element, ion, upper_level, lower_level)
 
@@ -34,6 +36,8 @@ struct TemperatureSlice{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     continua::Vector{Tuple{Int,Continuum{C}}}
     lines::Lines{E,F}
 end
+
+include("nei_data.jl")
 
 """
     AtomDB(linefile, cocofile; constants=:codata2022)
@@ -68,50 +72,75 @@ struct AtomDB{C<:AbstractFloat,E<:AbstractFloat,F<:AbstractFloat}
     direct_bolometric::Vector{Union{Nothing,NTuple{30,Float64}}}
     constants::PlasmaConstants
     cache_lock::ReentrantLock
+    nei::Union{Nothing,NEIData{C,E,F}}
 
-    function AtomDB{C,E,F}(linefile::AbstractString, cocofile::AbstractString;
-            constants::Symbol = DEFAULT_CONSTANTS_PRESET) where {C,E,F}
+    function AtomDB{C,E,F}(cie_files::Union{Nothing,Tuple{AbstractString,AbstractString}};
+            constants::Symbol = DEFAULT_CONSTANTS_PRESET, nei = nothing, eigenfile = nothing,
+            sedovfile = nothing) where {C,E,F}
         all(isconcretetype, (C, E, F)) ||
             throw(ArgumentError("AtomDB storage types must be concrete floating-point types"))
         physical = plasma_constants(constants)
-        linepath, cocopath = abspath(linefile), abspath(cocofile)
-        line_temperatures, line_hdus = read_atomdb_index(linepath, "Nline")
-        continuum_temperatures, continuum_hdus = read_atomdb_index(cocopath, "NCont")
-        line_temperatures == continuum_temperatures ||
-            throw(ArgumentError("AtomDB line and continuum files have different temperature grids"))
-        slices = Vector{Union{Nothing,TemperatureSlice{C,E,F}}}(nothing, length(line_temperatures))
-        line_lists = Vector{Union{Nothing,Lines{E,F}}}(nothing, length(line_temperatures))
-        line_ids = Vector{Union{Nothing,Vector{LineID}}}(nothing, length(line_temperatures))
-        bolometric = Vector{Union{Nothing,NTuple{30,Float64}}}(nothing, length(line_temperatures))
-        return new{C,E,F}(linepath, cocopath, line_hdus, continuum_hdus, line_temperatures,
-            slices, line_lists, line_ids, bolometric, copy(bolometric), physical, ReentrantLock())
+        nei_data = load_nei_data(NEIData{C,E,F}, nei, eigenfile; sedovfile)
+        if isnothing(cie_files)
+            isnothing(nei_data) && throw(ArgumentError("Supply CIE or NEI AtomDB files"))
+            linepath, cocopath = "", ""
+            line_hdus, continuum_hdus = HDU{Bintable}[], HDU{Bintable}[]
+            temperatures = Float64[]
+        else
+            linepath, cocopath = abspath.(cie_files)
+            temperatures, line_hdus, continuum_hdus = read_atomdb_pair(linepath, cocopath)
+        end
+        slices = Vector{Union{Nothing,TemperatureSlice{C,E,F}}}(nothing, length(temperatures))
+        line_lists = Vector{Union{Nothing,Lines{E,F}}}(nothing, length(temperatures))
+        line_ids = Vector{Union{Nothing,Vector{LineID}}}(nothing, length(temperatures))
+        bolometric = Vector{Union{Nothing,NTuple{30,Float64}}}(nothing, length(temperatures))
+        return new{C,E,F}(linepath, cocopath, line_hdus, continuum_hdus, temperatures,
+            slices, line_lists, line_ids, bolometric, copy(bolometric), physical, ReentrantLock(), nei_data)
     end
 end
 
-AtomDB(linefile::AbstractString, cocofile::AbstractString; constants::Symbol = DEFAULT_CONSTANTS_PRESET) =
-    AtomDB{Float32,Float64,Float32}(linefile, cocofile; constants)
+AtomDB(args...; options...) = AtomDB{Float32,Float64,Float32}(args...; options...)
 
-AtomDB(prefix::AbstractString; constants::Symbol = DEFAULT_CONSTANTS_PRESET) =
-    AtomDB{Float32,Float64,Float32}(prefix; constants)
+AtomDB{C,E,F}(; options...) where {C,E,F} = AtomDB{C,E,F}(nothing; options...)
 
-AtomDB{C,E,F}(prefix::AbstractString; constants::Symbol = DEFAULT_CONSTANTS_PRESET) where {C,E,F} =
-    AtomDB{C,E,F}(prefix * "_line.fits", prefix * "_coco.fits"; constants)
+AtomDB{C,E,F}(linefile::AbstractString, cocofile::AbstractString; options...) where {C,E,F} =
+    AtomDB{C,E,F}((linefile, cocofile); options...)
+
+function AtomDB{C,E,F}(prefix::AbstractString; eigenfile = nothing,
+        nei = isnothing(eigenfile) ? nothing : prefix, options...) where {C,E,F}
+    cie = (prefix * "_line.fits", prefix * "_coco.fits")
+    if !isnothing(nei) && !any(isfile, cie)
+        return AtomDB{C,E,F}(nothing; nei, eigenfile, options...)
+    end
+    return AtomDB{C,E,F}(cie; nei, eigenfile, options...)
+end
 
 """
-    Plasma.load(AtomDB, prefix; constants=:codata2022)
-    Plasma.load(AtomDB, linefile, cocofile; constants=:codata2022)
+    XRayPlasmaModels.load(AtomDB, prefix; constants=:codata2022)
+    XRayPlasmaModels.load(AtomDB, linefile, cocofile; constants=:codata2022)
+    XRayPlasmaModels.load(AtomDB, prefix; eigenfile)
+    XRayPlasmaModels.load(AtomDB; nei, eigenfile)
 
-Open an AtomDB CIE database from a common prefix or two explicit FITS paths.
-Pass `AtomDB{C,E,F}` to select storage precision or `constants=:legacy`
-to reproduce the original constants, as described in [`AtomDB`](@ref).
-Temperature slices are loaded on demand.
+Open CIE and/or NEI emissivity tables. With a prefix and an eigenvector file,
+look for CIE and NEI tables under the same prefix. Use `nei` to supply a
+different NEI prefix or a tuple of explicit NEI line and continuum paths.
+Temperature slices and ion eigensystems are loaded on demand. Supply the
+XSPEC `sedov.fits` profile as `sedovfile` to enable the Sedov models.
 """
-load(db_type::Type{<:AtomDB}, prefix::AbstractString; constants::Symbol = DEFAULT_CONSTANTS_PRESET) =
-    db_type(prefix; constants)
+load(db_type::Type{<:AtomDB}, args...; options...) = db_type(args...; options...)
 
-load(db_type::Type{<:AtomDB}, linefile::AbstractString, cocofile::AbstractString;
-        constants::Symbol = DEFAULT_CONSTANTS_PRESET) =
-    db_type(linefile, cocofile; constants)
+function require_cie(db::AtomDB)
+    isempty(db.temperatures) && throw(ArgumentError("This model requires AtomDB CIE line and continuum files"))
+    return nothing
+end
+
+function read_atomdb_pair(linepath, cocopath)
+    temperatures, line_hdus = read_atomdb_index(linepath, "Nline")
+    continuum_temperatures, continuum_hdus = read_atomdb_index(cocopath, "NCont")
+    temperatures == continuum_temperatures ||
+        throw(ArgumentError("AtomDB line and continuum files have different temperature grids"))
+    return temperatures, line_hdus, continuum_hdus
+end
 
 function atomdb_column(data, cards, name)
     normalized_name = uppercase(name)
@@ -128,12 +157,60 @@ function atomdb_column(data, cards, name)
     return scale .* column .+ offset
 end
 
-function read_atomdb_index(path, count_column)
+function read_atomdb_hdus(path)
     isfile(path) || throw(ArgumentError("AtomDB file does not exist: $path"))
-    # FITSFiles indexes headers on an IOStream and defers reading table data.
-    hdus = open(path, "r") do io
-        fits(io; scale = false)
+    # Index headers now and defer table data until it is requested.
+    return open(path, "r") do io
+        try
+            fits(io; scale = false)
+        catch error
+            # FITSFiles 0.3.2 interprets a legal one-axis TDIM '(n)' as a
+            # scalar rather than a tuple. Retry with normalized TDIM values.
+            if !(error isa MethodError && error.f === convert &&
+                    error.args[1] === Tuple && error.args[2] isa Integer)
+                rethrow()
+            end
+            seekstart(io)
+            read_atomdb_hdus_with_vector_dims(io, path)
+        end
     end
+end
+
+function read_atomdb_hdus_with_vector_dims(io, path)
+    hdus = HDU[]
+    modified_at = stat(io).mtime
+    while !eof(io)
+        cards, mandatory, reserved = read(io, FITSFiles.Card)
+        type = FITSFiles.typeofhdu(mandatory)
+        if type === Bintable
+            for (name, value) in reserved
+                if startswith(name, "TDIM") && value isa AbstractString
+                    dimension = match(r"^\(\s*(\d+)\s*\)$", strip(value))
+                    if !isnothing(dimension)
+                        reserved[name] = "(" * only(dimension.captures) * ",)"
+                    end
+                end
+            end
+        end
+        format = FITSFiles.DataFormat(type, missing, mandatory)
+        cards = FITSFiles.verify!(type, cards, format, mandatory)
+        fields = FITSFiles.FieldFormat(type, format, reserved, missing)
+        data = if format.leng > 0
+            start = position(io)
+            bytes = sizeof(format.type) * format.leng
+            block = FITSFiles.BLOCKLEN
+            seek(io, start + block * cld(bytes, block))
+            FITSFiles.LazyArray(path, modified_at, start, format, fields, (; scale = false))
+        else
+            missing
+        end
+        push!(hdus, HDU{type}(cards, data))
+    end
+    return hdus
+end
+
+function read_atomdb_index(path, count_column)
+    hdus = read_atomdb_hdus(path)
     parameters = hdus["PARAMETERS"]
     data = parameters.data
     ismissing(data) && throw(ArgumentError("Invalid AtomDB temperature table in $path"))
@@ -193,12 +270,17 @@ function read_continua(hdu::HDU{Bintable}, path, index, ::Type{T}) where {T<:Abs
     if !all(iszero, ions) || !all(z -> 1 <= z <= 30, elements) || !allunique(elements)
         throw(ArgumentError("Expected one CIE continuum row per element at temperature index $index in $path"))
     end
+    return read_continuum_rows!(continua, hdu.cards, data, elements, elements, path, index)
+end
+
+function read_continuum_rows!(continua::Vector{Tuple{Int,Continuum{T}}}, cards, data,
+        elements, component_indices, path, index) where {T}
     isempty(elements) && return continua
     for (count_column, energy_column, density_column) in (
             ("N_Cont", "E_Cont", "Continuum"), ("N_Pseudo", "E_Pseudo", "Pseudo"))
-        counts = atomdb_column(data, hdu.cards, count_column)
-        energies = continuum_rows(atomdb_column(data, hdu.cards, energy_column), length(elements))
-        densities = continuum_rows(atomdb_column(data, hdu.cards, density_column), length(elements))
+        counts = atomdb_column(data, cards, count_column)
+        energies = continuum_rows(atomdb_column(data, cards, energy_column), length(elements))
+        densities = continuum_rows(atomdb_column(data, cards, density_column), length(elements))
         for i in eachindex(elements)
             n = counts[i]
             energy_row, density_row = energies[i], densities[i]
@@ -215,7 +297,7 @@ function read_continua(hdu::HDU{Bintable}, path, index, ::Type{T}) where {T<:Abs
                     !all(x -> isfinite(x) && x >= 0, f)
                 throw(ArgumentError("Invalid $density_column data at temperature index $index in $path"))
             end
-            push!(continua, (Int(elements[i]), Continuum(e, f)))
+            push!(continua, (Int(component_indices[i]), Continuum(e, f)))
         end
     end
     return continua

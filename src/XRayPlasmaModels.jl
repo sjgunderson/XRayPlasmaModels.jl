@@ -1,5 +1,6 @@
-module Plasma
+module XRayPlasmaModels
 
+import FITSFiles
 using FITSFiles: Bintable, HDU, fits
 using PhysicalConstants: CODATA2022
 using SpecialFunctions: erf
@@ -9,6 +10,20 @@ export AtomDB, solar_abundances
 export LineID, LineMatch, find_lines, line_emissivity, ratio_emissivity
 export Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
 export apec, apec!, bapec, vapec, vvapec, bvapec, bvvapec
+export Nei, Vnei, Vvnei, Bnei, Bvnei, Bvvnei
+export Rnei, Vrnei, Vvrnei, Brnei, Bvrnei, Bvvrnei
+export Gnei, Vgnei, Vvgnei, Bgnei, Bvgnei, Bvvgnei
+export Pshock, Vpshock, Vvpshock, Bpshock, Bvpshock, Bvvpshock
+export Npshock, Vnpshock, Vvnpshock, Bnpshock, Bvnpshock, Bvvnpshock
+export Sedov, Vsedov, Vvsedov, Bsedov, Bvsedov, Bvvsedov
+export Equil, Vequil, Bequil, Bvequil
+export nei, nei!, vnei, vvnei, bnei, bvnei, bvvnei
+export rnei, rnei!, vrnei, vvrnei, brnei, bvrnei, bvvrnei
+export gnei, gnei!, vgnei, vvgnei, bgnei, bvgnei, bvvgnei
+export pshock, pshock!, vpshock, vvpshock, bpshock, bvpshock, bvvpshock
+export npshock, npshock!, vnpshock, vvnpshock, bnpshock, bvnpshock, bvvnpshock
+export sedov, sedov!, vsedov, vvsedov, bsedov, bvsedov, bvvsedov
+export equil, equil!, vequil, bequil, bvequil
 export Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem
 export Cempow, Vcempow, Bcempow, Bvcempow
 export wdem, vwdem, vvwdem, bwdem, bvwdem, bvvwdem
@@ -27,6 +42,8 @@ include("abundances.jl")
 include("atomdb.jl")
 include("broadening.jl")
 include("apec.jl")
+include("nei.jl")
+include("nei_shocks.jl")
 include("spectrum_cache.jl")
 include("dem.jl")
 include("cooling.jl")
@@ -57,6 +74,20 @@ function Bvapec end
 
 """Fit-ready Vvapec model with thermal and velocity broadening. `velocity` is in km/s."""
 function Bvvapec end
+
+"""Fit-ready ionizing AtomDB plasma with an ionization age `tau` in s cm⁻³."""
+function Nei end
+
+"""Fit-ready NEI plasma with an initial equilibrium temperature `kT_init` in keV."""
+function Rnei end
+
+"""Fit-ready equilibrium plasma synthesized from the ion-resolved NEI tables."""
+function Equil end
+
+for (_, constructor, _, _, _, _) in NEI_VARIANTS
+    constructor in (:Nei, :Rnei, :Equil) && continue
+    @eval function $constructor end
+end
 
 # The SpectralFitting extension provides the constructors for these model types.
 for variants in (WDEM_VARIANTS, CEMPOW_VARIANTS, COOLFLOW_VARIANTS, CPH_VARIANTS,
