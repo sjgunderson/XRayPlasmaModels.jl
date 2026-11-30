@@ -1,6 +1,6 @@
 module Plasma
 
-using FITSIO: FITS
+using FITSFiles: Bintable, HDU, fits
 using PhysicalConstants: CODATA2022
 using SpecialFunctions: erf
 using Unitful: @u_str, ustrip

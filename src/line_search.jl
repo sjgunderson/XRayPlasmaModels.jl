@@ -38,14 +38,18 @@ function temperature_line_ids(db::AtomDB, index::Int, lines::Lines)
     return lock(db.cache_lock) do
         ids = db.line_ids[index]
         if isnothing(ids)
-            ids = FITS(db.linefile, "r") do fits
-                hdu = fits["EMISSIVITY", index]
-                wavelength = read(hdu, "Lambda"; case_sensitive = false)
-                ions = read(hdu, "Ion"; case_sensitive = false)
-                upper = read(hdu, "UpperLev"; case_sensitive = false)
-                lower = read(hdu, "LowerLev"; case_sensitive = false)
+            if isempty(lines.elements)
+                ids = LineID[]
+            else
+                hdu = db.line_hdus[index]
+                data = hdu.data
+                wavelength = atomdb_column(data, hdu.cards, "Lambda")
+                ions = atomdb_column(data, hdu.cards, "Ion")
+                upper = atomdb_column(data, hdu.cards, "UpperLev")
+                lower = atomdb_column(data, hdu.cards, "LowerLev")
                 _, order = ordered_line_energies(wavelength, db.constants)
-                return [LineID(lines.elements[i], ions[j], upper[j], lower[j]) for (i, j) in enumerate(order)]
+                ids = [LineID(lines.elements[i], Int(ions[j]), Int(upper[j]), Int(lower[j]))
+                    for (i, j) in enumerate(order)]
             end
             db.line_ids[index] = ids
         end
