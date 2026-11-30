@@ -1,25 +1,31 @@
 import XRayPlasmaModels: Nei, Vnei, Vvnei, Bnei, Bvnei, Bvvnei,
     Rnei, Vrnei, Vvrnei, Brnei, Bvrnei, Bvvrnei, Equil, Vequil, Bequil, Bvequil
 using XRayPlasmaModels: NEI_VARIANTS, nei_abundance_names, nei_abundances, nei_options,
-    evaluate_nei!, require_nei
+    evaluate_nei!, nei_velocity_option, require_nei
 
 abstract type AbstractNEIModel{T} <: AbstractSpectralModel{T,Additive} end
 
 nei_parameter_names(kind) = nei_abundance_names(kind)
 nei_parameter_names(::Val{:full}) = VVAPEC_PARAMETER_NAMES
+model_velocity(::AbstractNEIModel) = 0.0
 
 for (_, constructor, model, family, mode, broadened) in NEI_VARIANTS
     kind = Val(mode)
     abundance_names = nei_parameter_names(kind)
     history_fields = family === :ionizing ? (:tau,) :
         family === :recombining ? (:kT_init, :tau) : ()
-    fields = [:($parameter::T) for parameter in
-        (:K, :kT, history_fields..., abundance_names..., :redshift, :velocity)]
+    names = (:K, :kT, history_fields..., abundance_names..., :redshift)
+    broadened && (names = (names..., :velocity))
+    fields = [:($parameter::T) for parameter in names]
 
     @eval struct $model{T,D<:AtomDB} <: AbstractNEIModel{T}
         db::D
         options::ApecOptions
         $(fields...)
+    end
+
+    if broadened
+        @eval model_velocity(model::$model) = model.velocity
     end
 
     @eval function model_abundances(model::$model)
@@ -32,40 +38,42 @@ for (_, constructor, model, family, mode, broadened) in NEI_VARIANTS
         @eval function $constructor(db::AtomDB; K = 1.0, kT = 1.0, tau = 1e11,
                 thermal_broadening::Bool = $broadened, options...)
             history = (fit_parameter(tau, 0.0, 5e13, false),)
-            return nei_model($model, db, K, kT, history, $kind; thermal_broadening, options...)
+            return nei_model($model, db, K, kT, history, $kind, $broadened; thermal_broadening, options...)
         end
     elseif family === :recombining
         @eval nei_history(model::$model) = (model.tau, model.kT_init)
         @eval function $constructor(db::AtomDB; K = 1.0, kT = 1.0, kT_init = 2.0, tau = 1e11,
                 thermal_broadening::Bool = $broadened, options...)
             history = (fit_parameter(kT_init, 0.0808, 79.9, false), fit_parameter(tau, 0.0, 5e13, false))
-            return nei_model($model, db, K, kT, history, $kind; thermal_broadening, options...)
+            return nei_model($model, db, K, kT, history, $kind, $broadened; thermal_broadening, options...)
         end
     else
         @eval nei_history(::$model) = (nothing, nothing)
         @eval function $constructor(db::AtomDB; K = 1.0, kT = 1.0,
                 thermal_broadening::Bool = $broadened, options...)
-            return nei_model($model, db, K, kT, (), $kind; thermal_broadening, options...)
+            return nei_model($model, db, K, kT, (), $kind, $broadened; thermal_broadening, options...)
         end
     end
 end
 
-function nei_model(model, db, K, kT, history, kind; redshift = 0.0, velocity = 0.0,
+function nei_model(model, db, K, kT, history, kind, broadened; redshift = 0.0, velocity = nothing,
         abundance_table = :angr, trace_abundance = nothing, thermal_broadening::Bool = false, elements...)
+    velocity = nei_velocity_option(broadened, velocity)
     require_nei(db)
     options = nei_options(kind, abundance_table, trace_abundance, thermal_broadening)
     upper_limit = kind isa Val{:tied} ? 5.0 : 1000.0
     values = element_parameters(elements, nei_parameter_names(kind))
     abundances = map(value -> fit_parameter(value, 0.0, upper_limit, true), values)
+    tail = broadened ? (fit_parameter(velocity, 0.0, 1e6, true),) : ()
     return model(db, options, common_parameters(K, kT, (0.0808, 79.9))..., history..., abundances...,
-        fit_parameter(redshift, -0.999, 10.0, true), fit_parameter(velocity, 0.0, 1e6, true))
+        fit_parameter(redshift, -0.999, 10.0, true), tail...)
 end
 
 function SpectralFitting.invoke!(output, edges, model::AbstractNEIModel)
     tau, kT_init = nei_history(model)
     # The additive model interface applies K to the result of invoke!.
     return evaluate_nei!(output, edges, model.db, model.options, model.kT, tau, kT_init,
-        model_abundances(model); redshift = model.redshift, velocity = model.velocity)
+        model_abundances(model); redshift = model.redshift, velocity = model_velocity(model))
 end
 
 function Base.copy(model::AbstractNEIModel{<:FitParam})

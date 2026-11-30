@@ -166,8 +166,8 @@ potassium in SpectralFitting and `K` in standalone evaluations.
 `abundance_table` selects the reference table, and `trace_abundance` sets the
 multipliers for elements without an explicit abundance parameter.
 
-The `b` variants enable thermal line broadening by default and accept
-`velocity` as a Gaussian sigma in km/s. Set `thermal_broadening=false`
+Only the `b` variants offer `velocity`, a Gaussian sigma in km/s.
+They enable thermal line broadening by default. Set `thermal_broadening=false`
 for velocity-only broadening.
 
 ```julia

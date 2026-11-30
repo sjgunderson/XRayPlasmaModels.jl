@@ -90,16 +90,16 @@ for (evaluator, _, _, family, mode, broadened) in NEI_VARIANTS
     if family === :ionizing
         @eval function $evaluator(edges, db::AtomDB; tau::Real = 1e11,
                 thermal_broadening::Bool = $broadened, options...)
-            return nei_spectrum(edges, db, tau, nothing, $kind; thermal_broadening, options...)
+            return nei_spectrum(edges, db, tau, nothing, $kind, $broadened; thermal_broadening, options...)
         end
     elseif family === :recombining
         @eval function $evaluator(edges, db::AtomDB; kT_init::Real = 2.0, tau::Real = 1e11,
                 thermal_broadening::Bool = $broadened, options...)
-            return nei_spectrum(edges, db, tau, kT_init, $kind; thermal_broadening, options...)
+            return nei_spectrum(edges, db, tau, kT_init, $kind, $broadened; thermal_broadening, options...)
         end
     else
         @eval function $evaluator(edges, db::AtomDB; thermal_broadening::Bool = $broadened, options...)
-            return nei_spectrum(edges, db, nothing, nothing, $kind; thermal_broadening, options...)
+            return nei_spectrum(edges, db, nothing, nothing, $kind, $broadened; thermal_broadening, options...)
         end
     end
 end
@@ -110,10 +110,18 @@ function require_nei(db::AtomDB)
     return data
 end
 
-function nei_spectrum(edges, db, tau, kT_init, mode::Val = Val(:tied);
+function nei_velocity_option(broadened, velocity)
+    if !broadened && !isnothing(velocity)
+        throw(ArgumentError("Use a B variant of an NEI model to set velocity"))
+    end
+    return something(velocity, 0.0)
+end
+
+function nei_spectrum(edges, db, tau, kT_init, mode::Val = Val(:tied), broadened = false;
         kT::Real = 1.0, redshift::Real = 0.0, norm::Real = 1.0,
-        velocity::Real = 0.0, thermal_broadening::Bool = false,
+        velocity::Union{Nothing,Real} = nothing, thermal_broadening::Bool = false,
         abundance_table = :angr, trace_abundance = nothing, elements...)
+    velocity = nei_velocity_option(broadened, velocity)
     options = nei_options(mode, abundance_table, trace_abundance, thermal_broadening)
     values = element_parameters(elements, nei_abundance_names(mode))
     abundances = nei_abundances(mode, values, options)
@@ -127,12 +135,11 @@ end
 
 function nei_spectrum!(output, edges, db, tau, kT_init;
         kT::Real = 1.0, abundance::Real = 1.0, redshift::Real = 0.0, norm::Real = 1.0,
-        velocity::Real = 0.0, thermal_broadening::Bool = false,
-        abundance_table = :angr, trace_abundance = 1.0)
+        thermal_broadening::Bool = false, abundance_table = :angr, trace_abundance = 1.0)
     options = nei_options(Val(:tied), abundance_table, trace_abundance, thermal_broadening)
     abundances = nei_abundances(Val(:tied), (abundance,), options)
     return evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;
-        redshift, norm, velocity)
+        redshift, norm, velocity = 0.0)
 end
 
 function evaluate_nei!(output, edges, db, options, kT, tau, kT_init, abundances;

@@ -236,7 +236,7 @@ end
             invokemodel(edges, Apec(AtomDB(prefix); kT = 2.0))
         @test all(isnothing, db.nei.slices)
 
-        kwargs = (kT = 1.5, abundance = 0.4, redshift = 0.02, velocity = 150.0)
+        kwargs = (kT = 1.5, abundance = 0.4, redshift = 0.02)
         K, tau, kT_init = 0.2, 1e11, 2.0
         ionizing = Nei(db; kwargs..., tau, K)
         @test invokemodel(edges, ionizing) ≈ nei(edges, db; kwargs..., tau, norm = K)
@@ -245,6 +245,18 @@ end
         @test invokemodel(edges, Equil(db; kwargs..., K)) ≈ equil(edges, db; kwargs..., norm = K)
         @test copy(ionizing).tau !== ionizing.tau
         @test_throws ArgumentError Nei(AtomDB(prefix))
+
+        for constructor in (Nei, Vnei, Vvnei, Rnei, Vrnei, Vvrnei, Equil, Vequil)
+            model = constructor(db)
+            @test !hasproperty(model, :velocity)
+            @test :velocity ∉ SpectralFitting.parameter_names(model)
+            @test_throws ArgumentError constructor(db; velocity = 0.0)
+        end
+
+        broadened = Bvnei(db; Fe = 0.4, velocity = FitParam(150.0), tau, K)
+        @test :velocity in SpectralFitting.parameter_names(broadened)
+        @test !broadened.velocity.frozen
+        @test invokemodel(edges, broadened) ≈ bvnei(edges, db; Fe = 0.4, velocity = 150.0, tau, norm = K)
 
         fd = SpectralFitting.ForwardDiff
         objective(x) = sum(trial_flux(ionizing, edges, (:tau,), [x * 1e11]))

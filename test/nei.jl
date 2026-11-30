@@ -52,7 +52,8 @@
             out = similar(expected)
             @test nei!(out, edges, db; tau = 1e11) === out
             @test out ≈ expected
-            @test nei(edges, db; tau = 1e11, thermal_broadening = true, velocity = 150) ≈ expected
+            @test bnei(edges, db; tau = 1e11, velocity = 150) ≈ expected
+            @test_throws ArgumentError nei(edges, db; velocity = 150)
             @test_throws DomainError nei(edges, db; tau = -1.0)
             @test_throws DomainError rnei(edges, db; kT_init = 0.0)
         end
