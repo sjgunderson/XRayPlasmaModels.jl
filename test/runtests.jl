@@ -43,7 +43,7 @@ include("fixtures.jl")
         @test_throws DomainError apec(edges, db; kT = NaN)
         missing_prefix = joinpath(dir, "missing")
         @test_throws ArgumentError AtomDB(missing_prefix)
-        @test_throws ArgumentError XRayPlasmaModels.load(AtomDB, missing_prefix)
+        @test_throws ArgumentError XRayPlasmaModels.load(missing_prefix)
         mismatched = write_test_apec(joinpath(dir, "mismatched"); continuum_temperatures = Float32[1, 4])
         @test_throws ArgumentError AtomDB(mismatched)
         @test_throws ArgumentError XRayPlasmaModels.load(AtomDB, mismatched * "_line.fits", mismatched * "_coco.fits")
@@ -90,22 +90,25 @@ end
     end
 end
 
-@testset "Load AtomDB by type" begin
+@testset "Load AtomDB with default or explicit storage" begin
     mktempdir() do dir
         edges = [1.0, 4.0, 8.0, 13.0]
         for variable_continuum in (false, true)
             prefix = write_test_apec(joinpath(dir, string(variable_continuum)); variable_continuum)
-            for db_type in (AtomDB, AtomDB{Float64,Float64,Float64})
-                reference = db_type(prefix)
-                expected = apec(edges, reference; kT = 2.0)
-                from_prefix = XRayPlasmaModels.load(db_type, prefix)
-                from_paths = XRayPlasmaModels.load(db_type, reference.linefile, reference.cocofile)
-                for db in (from_prefix, from_paths)
-                    @test typeof(db) === typeof(reference)
-                    @test db.temperatures == reference.temperatures
-                    @test all(isnothing, db.slices) && all(isnothing, db.line_lists)
-                    @test apec(edges, db; kT = 2.0) == expected
-                end
+            reference = AtomDB(prefix)
+            expected = apec(edges, reference; kT = 2.0)
+            typed = AtomDB{Float64,Float64,Float64}
+            paths = (reference.linefile, reference.cocofile)
+            for (db, expected_type) in (
+                    (XRayPlasmaModels.load(prefix), typeof(reference)),
+                    (XRayPlasmaModels.load(paths...), typeof(reference)),
+                    (XRayPlasmaModels.load(AtomDB, prefix), typeof(reference)),
+                    (XRayPlasmaModels.load(typed, prefix), typed),
+                    (XRayPlasmaModels.load(typed, paths...), typed))
+                @test typeof(db) === expected_type
+                @test db.temperatures == reference.temperatures
+                @test all(isnothing, db.slices) && all(isnothing, db.line_lists)
+                @test apec(edges, db; kT = 2.0) ≈ expected
             end
         end
     end

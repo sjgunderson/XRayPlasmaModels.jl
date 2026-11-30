@@ -145,21 +145,30 @@ function AtomDB{C,E,F}(prefix::AbstractString; eigenfile = nothing,
 end
 
 """
+    XRayPlasmaModels.load(prefix; constants=:codata2022)
+    XRayPlasmaModels.load(linefile, cocofile; constants=:codata2022)
+    XRayPlasmaModels.load(prefix; eigenfile)
+    XRayPlasmaModels.load(prefix; cie_eigenfile)
+    XRayPlasmaModels.load(; nei, eigenfile)
     XRayPlasmaModels.load(AtomDB, prefix; constants=:codata2022)
-    XRayPlasmaModels.load(AtomDB, linefile, cocofile; constants=:codata2022)
-    XRayPlasmaModels.load(AtomDB, prefix; eigenfile)
-    XRayPlasmaModels.load(AtomDB, prefix; cie_eigenfile)
-    XRayPlasmaModels.load(AtomDB; nei, eigenfile)
 
-Open CIE and/or NEI emissivity tables. With a prefix and an eigenvector file,
-look for CIE and NEI tables under the same prefix. Use `nei` to supply a
-different NEI prefix or a tuple of explicit NEI line and continuum paths.
+Open CIE and/or NEI emissivity tables as an `AtomDB`. With a prefix and an
+eigenvector file, look for CIE and NEI tables under the same prefix. Use `nei`
+to supply a different NEI prefix or a tuple of explicit NEI line and continuum paths.
 Temperature slices and ion eigensystems are loaded on demand. Supply the
 XSPEC `sedov.fits` profile as `sedovfile` to enable the Sedov models.
 For resonance scattering with only CIE tables, use `cie_eigenfile` to read
 equilibrium ion fractions. A combined CIE and NEI database can reuse `eigenfile`.
+
+Pass `AtomDB{C,E,F}` as the first argument to select the storage types for
+continuum values, line energies, and line emissivities, respectively.
 """
 load(db_type::Type{<:AtomDB}, args...; options...) = db_type(args...; options...)
+
+load(; options...) = load(AtomDB; options...)
+load(prefix::AbstractString; options...) = load(AtomDB, prefix; options...)
+load(linefile::AbstractString, cocofile::AbstractString; options...) =
+    load(AtomDB, linefile, cocofile; options...)
 
 function require_cie(db::AtomDB)
     isempty(db.temperatures) && throw(ArgumentError("This model requires AtomDB CIE line and continuum files"))
