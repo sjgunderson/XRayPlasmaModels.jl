@@ -47,7 +47,7 @@ flux = invokemodel(edges, model)
 - [CIE models](docs/models/cie.md) covers APEC, Wdem, Cempow, cooling flows,
   and [custom DEMs](docs/models/cie.md#custom-differential-emission-measures).
 - [NEI models](docs/models/nei.md) covers Nei, Rnei, Gnei, Pshock, Npshock,
-  Sedov, and Equil.
+  Sedov, Equil, and the [experimental custom NEI interface](docs/models/nei.md#experimental-custom-nei).
 - [Resonance scattering](docs/models/resonance-scattering.md) covers the
   experimental APEC and recombining NEI variants.
 - [Fitting](docs/fitting.md), [line searches](docs/line-search.md), and

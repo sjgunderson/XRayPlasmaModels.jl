@@ -26,6 +26,7 @@ export pshock, pshock!, vpshock, vvpshock, bpshock, bvpshock, bvvpshock
 export npshock, npshock!, vnpshock, vvnpshock, bnpshock, bvnpshock, bvvnpshock
 export sedov, sedov!, vsedov, vvsedov, bsedov, bvsedov, bvvsedov
 export equil, equil!, vequil, bequil, bvequil
+export CustomNEI, NEIZone, NEIHistory, CIEInitial, custom_nei, custom_nei!
 export Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem
 export Cempow, Vcempow, Bcempow, Bvcempow
 export wdem, vwdem, vvwdem, bwdem, bvwdem, bvvwdem
@@ -55,6 +56,7 @@ include("custom_dem.jl")
 include("cooling.jl")
 include("line_search.jl")
 include("component_dem.jl")
+include("custom_nei.jl")
 
 """
     Apec(db::AtomDB; K, kT, abundance, redshift)
@@ -134,5 +136,14 @@ discrete components. `K` is the total plasma normalization. See
 [`cie_dem`](@ref) for the temperature and synthesis conventions.
 """
 function CIEDEM end
+
+"""
+    CustomNEI(db, model; parameters = (;), K = 1.0, ...)
+
+Construct an experimental additive SpectralFitting model from a Julia callback
+`model(p)` or fixed [`NEIZone`](@ref) values. See [`custom_nei`](@ref).
+The interface and history solver will be further updated as they are validated.
+"""
+function CustomNEI end
 
 end

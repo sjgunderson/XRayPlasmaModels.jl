@@ -367,6 +367,16 @@ function propagate_ion_modes!(fractions, table::IonBalanceTable, node, tau, equi
     return fractions
 end
 
+function advance_ions!(fractions, table, kT, duration, displacement, modes)
+    iszero(duration) && return fractions
+    node = ion_temperature_node(table, kT)
+    equilibrium = view(table.equilibrium, :, node)
+    for charge in eachindex(displacement)
+        displacement[charge] = fractions[charge + 1] - equilibrium[charge + 1]
+    end
+    return propagate_ion_modes!(fractions, table, node, duration, equilibrium, displacement, modes)
+end
+
 function add_nei_slice!(output, edges, centers, widths, slice::NEITemperatureSlice, coefficients,
         weight, kT, thermal, velocity, constants; resonance = nothing, rs_column = nothing)
     scaled = coefficients .* weight

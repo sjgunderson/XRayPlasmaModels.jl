@@ -191,3 +191,7 @@ end
 include("cooling.jl")
 include("line_search.jl")
 include("nei.jl")
+include("custom_nei.jl")
+if !isnothing(Base.find_package("SpectralFitting"))
+    include("custom_nei_fitting.jl")
+end

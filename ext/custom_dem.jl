@@ -58,29 +58,8 @@ function construct_custom_dem(db, distribution, temperatures, shape, binning; K 
         Val(keys(metals)), normalization, parameters)
 end
 
-function Base.getproperty(model::CustomDEMModel, name::Symbol)
-    parameters = getfield(model, :parameters)
-    return haskey(parameters, name) ? getproperty(parameters, name) : getfield(model, name)
-end
-
-function Base.propertynames(model::CustomDEMModel, private::Bool = false)
-    names = keys(model.parameters)
-    return private ? (fieldnames(typeof(model))..., names...) : (:K, names...)
-end
-
-Base.setproperty!(model::CustomDEMModel{<:FitParam}, name::Symbol, value::Number) =
-    (getproperty(model, name).value = value)
-
-dem_fit_names(::Type{<:CustomDEMModel{T,D,S,A,Shape,Abundance,N}}) where {T,D,S,A,Shape,Abundance,N} =
+custom_fit_names(::Type{<:CustomDEMModel{T,D,S,A,Shape,Abundance,N}}) where {T,D,S,A,Shape,Abundance,N} =
     (:K, N...)
-dem_fit_values(model::CustomDEMModel) = (model.K, values(model.parameters)...)
-
-SpectralFitting.parameter_names(M::Type{<:CustomDEMModel{<:FitParam}}) = dem_fit_names(M)
-SpectralFitting.parameter_names(M::Type{<:CustomDEMModel{<:Number}}) = dem_fit_names(M)
-SpectralFitting.parameter_count(model::CustomDEMModel{<:FitParam}) = length(dem_fit_names(typeof(model)))
-SpectralFitting.parameter_count(model::CustomDEMModel{<:Number}) = length(dem_fit_names(typeof(model)))
-SpectralFitting.parameter_vector(model::CustomDEMModel{<:FitParam}) = collect(dem_fit_values(model))
-SpectralFitting.parameter_vector(model::CustomDEMModel{<:Number}) = collect(dem_fit_values(model))
 
 function SpectralFitting.remake_with_parameters(model::CustomDEMModel, values::Tuple)
     parameters = NamedTuple{keys(model.parameters)}(Base.tail(values))
@@ -88,16 +67,13 @@ function SpectralFitting.remake_with_parameters(model::CustomDEMModel, values::T
         model.binning, model.abundance_kind, model.shape_names, model.abundance_names, first(values), parameters)
 end
 
-dem_select(parameters, ::Val{Names}) where {Names} =
-    NamedTuple{Names}(map(name -> getproperty(parameters, name), Names))
-
 model_abundances(model::CustomDEMModel) = custom_dem_abundances(model.abundance_kind,
-    dem_select(model.parameters, model.abundance_names), model.options)
+    select_custom_parameters(model.parameters, model.abundance_names), model.options)
 model_velocity(model::CustomDEMModel) = get(model.parameters, :velocity, 0.0)
 
 fit_custom_dem_emission(_model, emission::Union{AbstractVector,DEMComponents}) = emission
 function fit_custom_dem_emission(model, law::DEMLaw)
-    parameters = dem_select(model.parameters, model.shape_names)
+    parameters = select_custom_parameters(model.parameters, model.shape_names)
     return custom_dem_emission(model.db, law, model.binning, model.Tmin, model.Tmax, parameters)
 end
 
