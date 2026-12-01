@@ -85,6 +85,94 @@ flux = invokemodel(edges, source)
 other_flux = cempow(edges, db; Tmax=1.5, alpha=0.8, norm=1e-3)
 ```
 
+## Custom differential emission measures
+
+`cie_dem` evaluates a user-defined distribution using the loaded AtomDB CIE
+line and continuum files. `CIEDEM` uses the same distribution as an additive
+SpectralFitting model. A Julia callable receives the temperature `kT` in keV
+and a named tuple of parameters. It returns a finite, nonnegative shape
+proportional to dEM/d(kT). The package normalizes the distribution to unit
+integral, so `norm` or `K` controls the total plasma normalization.
+
+### Power-law DEM
+
+```julia
+import XRayPlasmaModels as pl
+using SpectralFitting
+
+db = pl.load("/path/to/apec_v3.1.3")
+edges = range(0.3, 8.0; length = 2001)
+
+powerlaw_dem(kT, p) = (kT / 1.0)^p.alpha
+
+flux = pl.cie_dem(edges, db, powerlaw_dem;
+    Tmin = 0.15, Tmax = 2.0, parameters = (alpha = -2.0,), norm = 1e-3)
+
+model = pl.CIEDEM(db, powerlaw_dem;
+    Tmin = 0.15, Tmax = 2.0,
+    parameters = (alpha = FitParam(-2.0; lower_limit = -8.0, upper_limit = 8.0),),
+    K = 1e-3)
+fit_flux = invokemodel(edges, model)
+```
+
+This convention is per keV. At `alpha = -1`, each decade in temperature
+contains equal emission measure. If your source gives dEM/dlog₁₀(kT), divide
+it by `kT * log(10)` inside the callable.
+
+Numeric shape parameters and temperature limits are frozen in `CIEDEM`.
+Pass a `FitParam` to fit them, with bounds that keep the limits ordered and
+inside the AtomDB temperature grid. The default limits span the loaded grid.
+`K` starts free. Use `abundance` for a shared APEC metal multiplier, or use
+`abundances = (Fe = FitParam(0.6),)` for named elements. Other elements in named
+mode use their reference-table values. Use `K_abundance` for potassium. The
+model shares its abundances, redshift, and velocity across all temperatures.
+Enable thermal broadening with `thermal_broadening = true` and supply a velocity
+in km/s for additional Gaussian broadening.
+
+### Breaks and numerical distributions
+
+```julia
+function broken_dem(kT, p)
+    slope = kT < p.Tbreak ? p.alpha_low : p.alpha_high
+    return (kT / p.Tbreak)^slope
+end
+
+broken = pl.CIEDEM(db, broken_dem;
+    Tmin = 0.15, Tmax = 2.0,
+    parameters = (Tbreak = FitParam(0.6; lower_limit = 0.2, upper_limit = 1.8),
+                  alpha_low = 1.5, alpha_high = -2.0),
+    breakpoints = p -> (p.Tbreak,),
+    K = 1e-3)
+```
+
+Supply breakpoints as a sorted tuple or vector of distinct temperatures
+strictly inside the integration limits. A breakpoint callback can compute
+them from the current fit parameters. The integrator splits at these points
+and at the native AtomDB temperature nodes. This preserves the moving-boundary
+contribution when differentiating a resolved break. For smooth functions,
+such as `exp(-kT / p.Tscale)`, the AtomDB intervals alone are usually sufficient.
+Add breakpoints around sharp features to resolve them within an interval.
+The temperature resolution of the emissivity still comes from the AtomDB grid.
+
+For tabulated differential values, pass a Julia interpolant as the callable
+and supply its interior knots as breakpoints. For integrated emission
+measures in temperature bins, use `DEMBins`. Each bin is uniform per keV and
+the relative integrated weights are preserved. A fit-ready model computes
+its AtomDB node weights when constructed.
+
+```julia
+dem_bins = pl.DEMBins([0.15, 0.4, 1.0, 2.0], [0.2, 0.5, 0.3])
+tabulated = pl.CIEDEM(db, dem_bins; K = 1e-3)
+```
+
+If a numerical solution changes with the fit parameters, supply
+`prepare = p -> solve_dem(p)`. It runs once per model evaluation. Your
+DEM callable then receives the returned solution in place of the parameter
+tuple. A breakpoint callable still receives the original parameter tuple.
+ForwardDiff can differentiate through Julia callbacks and numerical routines
+that accept dual numbers. For fitted redshift with unbroadened lines, the
+spectrum can jump when a line crosses an energy-bin edge.
+
 ## Cooling-flow models
 
 | Family | SpectralFitting constructors | Standalone evaluators |

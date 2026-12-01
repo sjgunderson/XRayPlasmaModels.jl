@@ -184,6 +184,10 @@ end
 
 include("constants.jl")
 include("dem.jl")
+include("custom_dem.jl")
+if !isnothing(Base.find_package("SpectralFitting"))
+    include("custom_dem_fitting.jl")
+end
 include("cooling.jl")
 include("line_search.jl")
 include("nei.jl")

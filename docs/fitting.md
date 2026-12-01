@@ -17,7 +17,7 @@ bounds or to thaw a parameter. The adapter supports SpectralFitting 0.7.3 and
 0.7.4. The models use FITSFiles.jl to read the tables and run without an XSPEC
 runtime dependency.
 
-Fit-ready APEC, Wdem, Cempow, and cooling-flow models cache CIE spectra on
+Fit-ready APEC, Wdem, Cempow, CIEDEM, and cooling-flow models cache CIE spectra on
 the current energy grid when the grid, redshift, and velocity repeat. Temperature weights and normalization are still
 evaluated at each trial. Free abundances use separate contributions for the
 affected elements or tied abundance groups. The cache retains up to 64 MiB of

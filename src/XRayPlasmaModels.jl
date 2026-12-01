@@ -30,6 +30,7 @@ export Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem
 export Cempow, Vcempow, Bcempow, Bvcempow
 export wdem, vwdem, vvwdem, bwdem, bvwdem, bvvwdem
 export cempow, vcempow, bcempow, bvcempow
+export CIEDEM, DEMBins, cie_dem, cie_dem!
 export Coolflow, Vcoolflow, Bcoolflow, Bvcoolflow, Mkcflow, Vmcflow
 export Cph, Vcph, Bcph, Bvcph, CoolingCosmology
 export coolflow, vcoolflow, bcoolflow, bvcoolflow, mkcflow, vmcflow
@@ -49,6 +50,7 @@ include("resonance.jl")
 include("nei_shocks.jl")
 include("spectrum_cache.jl")
 include("dem.jl")
+include("custom_dem.jl")
 include("cooling.jl")
 include("line_search.jl")
 
@@ -119,5 +121,16 @@ The signed spectral `redshift` can be fitted independently.
 
 const Mkcflow = Coolflow
 const Vmcflow = Vcoolflow
+
+"""
+    CIEDEM(db, dem; Tmin, Tmax, parameters = (;), K = 1.0, ...)
+    CIEDEM(db, bins::DEMBins; K = 1.0, ...)
+
+Construct a fit-ready additive CIE model after loading SpectralFitting.jl.
+Pass a Julia function `dem(kT, p)` or a set of integrated temperature-bin
+weights. `K` is the total plasma normalization. See [`cie_dem`](@ref) for
+the temperature and DEM conventions.
+"""
+function CIEDEM end
 
 end
