@@ -86,3 +86,93 @@ db = XRayPlasmaModels.load("/path/to/apec_v3.1.3";
 plane = Npshock(db; kT=1.0, kT_e=0.5, tau_high=3e11, K=1e-3)
 remnant = Bvsedov(db; kT=1.0, kT_e=0.5, tau=3e11, Fe=FitParam(0.4), velocity=200.0, K=1e-3)
 ```
+
+## Experimental custom NEI
+
+> **Experimental.** The custom NEI interface and the temperature-history
+> solver will be further updated as they are validated on real AtomDB datasets
+> and fitting problems. The API and numerical defaults may change.
+
+`CustomNEI` accepts a Julia callback `model(p)` that returns a `NEIZone` or
+a tuple or vector of zones. It also accepts fixed zones from a simulation.
+Use the same NEI emissivity and eigenvector files described above. Each zone
+specifies an electron temperature and ion fractions, either directly or
+through a temperature history. The package weights the emissivities by the
+driving ion populations and combines zone spectra by emission measure.
+
+```julia
+import XRayPlasmaModels as pl
+using SpectralFitting: FitParam, invokemodel
+
+db = pl.load(; nei="/path/to/apec_v3.1.3",
+              eigenfile="/path/to/eigen_v3.1.0.fits")
+edges = range(0.3, 8.0; length=2001)
+```
+
+### Supply ion fractions
+
+This example fits the fully stripped oxygen fraction in a zone at 0.8 keV.
+Supply `Z + 1` fractions per element, ordered from neutral to fully stripped
+and summing to one. `other_ions=:cie` fills unspecified elements from
+equilibrium at the zone temperature. The default `other_ions=:error`
+requires fractions for every element contributing to the spectrum.
+
+```julia
+function custom_oxygen(p)
+    oxygen = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+              1 - p.bare_O, p.bare_O)  # O VIII and O IX
+    return pl.NEIZone(p.kT; ions=(O=oxygen,), other_ions=:cie)
+end
+
+model = pl.CustomNEI(db, custom_oxygen;
+    parameters=(kT=0.8,
+                bare_O=FitParam(0.3; lower_limit=0.0, upper_limit=1.0)),
+    K=1e-3)
+flux = invokemodel(edges, model)
+
+direct_flux = pl.custom_nei(edges, db, custom_oxygen;
+    parameters=(kT=0.8, bare_O=0.3), norm=1e-3)
+```
+
+Use `custom_nei!` to write into preallocated output. Zone `weight` values
+give relative emission measures and are normalized to sum to one. Set the
+overall normalization with `K` for fitting or `norm` for direct evaluation.
+Numeric callback parameters are fixed in `CustomNEI`. Pass `FitParam` to
+fit them. As with built-in NEI models, the emitting temperature is in keV.
+
+### Evolve a temperature history
+
+Here a parcel starts in equilibrium at 3 keV, cools to 0.8 keV, and emits
+at the endpoint. The fit varies the total ionization age `tau_end`
+in s cm⁻³.
+
+```julia
+function cooled_parcel(p)
+    kT(tau) = p.kT_hot + (p.kT_cool - p.kT_hot) * (tau / p.tau_end)
+    history = pl.NEIHistory(kT, p.tau_end; initial=pl.CIEInitial(p.kT_hot))
+    return pl.NEIZone(history; at_tau=p.tau_end, weight=1.0)
+end
+
+model = pl.CustomNEI(db, cooled_parcel;
+    parameters=(kT_hot=3.0, kT_cool=0.8,
+                tau_end=FitParam(3e11; lower_limit=1e8, upper_limit=1e13)),
+    K=1e-3)
+flux = invokemodel(edges, model)
+```
+
+For emission along the trajectory, return several zones from the same
+`history`. Set each zone's age with `at_tau` and specify its emission
+measure through `weight`. The solver shares the evolution across samples
+of the same history. Use `initial=:neutral` for neutral metals, or pass a
+named tuple of initial charge-state fractions. By convention, hydrogen and
+helium remain fully ionized in the built-in initial states. Explicitly
+supplying H or He in the initial tuple evolves those elements as well.
+
+The experimental solver uses 128 equal intervals in ionization age by
+default. It evaluates the electron temperature at each interval midpoint
+and selects the nearest AtomDB eigenvector temperature. Increase `steps`
+and compare the spectra for histories with rapid temperature changes.
+The ion populations can change in steps as a fitted temperature crosses a
+rate-table boundary, so gradients through the history temperatures require
+care. The emitting temperatures and rate evaluations must fall within
+their respective AtomDB tables.

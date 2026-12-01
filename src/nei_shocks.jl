@@ -193,13 +193,7 @@ function evolve_shock_ions!(fractions, table, zone, displacement, modes)
     fractions[1] = one(eltype(fractions))
     for step in 1:(length(zone.ages) - 1)
         duration = zone.ages[step + 1] - zone.ages[step]
-        iszero(duration) && continue
-        node = ion_temperature_node(table, zone.temperatures[step])
-        equilibrium = view(table.equilibrium, :, node)
-        for charge in eachindex(displacement)
-            displacement[charge] = fractions[charge + 1] - equilibrium[charge + 1]
-        end
-        propagate_ion_modes!(fractions, table, node, duration, equilibrium, displacement, modes)
+        advance_ions!(fractions, table, zone.temperatures[step], duration, displacement, modes)
     end
     return fractions
 end

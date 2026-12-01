@@ -11,7 +11,7 @@ with unqualified model names assume `using XRayPlasmaModels` and, for fitting,
 | [Loading AtomDB](loading.md) | Data files, loader signatures, precision, and physical constants |
 | [Fitting with SpectralFitting.jl](fitting.md) | Parameter setup, model evaluation, and spectrum caching |
 | [CIE models](models/cie.md) | APEC, temperature distributions, cooling flows, abundances, and broadening |
-| [NEI models](models/nei.md) | Ionizing and recombining plasmas, plane-parallel shocks, Sedov, and equilibrium synthesis |
+| [NEI models](models/nei.md) | Ionizing and recombining plasmas, shocks, equilibrium synthesis, and experimental custom NEI models |
 | [Resonance scattering](models/resonance-scattering.md) | Experimental APEC and recombining NEI variants, data requirements, and validation |
 | [Searching emission lines](line-search.md) | Transition IDs, emissivities, line ratios, and model-weighted rankings |
 | [Validation and benchmarks](validation.md) | Synthetic FITS tests, XSPEC comparison, and notebooks |
