@@ -140,6 +140,7 @@ end
 include("nei.jl")
 include("resonance.jl")
 include("dem.jl")
+include("custom_dem.jl")
 include("cooling.jl")
 
 find_lines(model::AbstractCIEModel, lo::Real, hi::Real; options...) =

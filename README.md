@@ -45,7 +45,7 @@ flux = invokemodel(edges, model)
 - [Loading AtomDB](docs/loading.md) covers data downloads, explicit FITS
   paths, NEI-only and combined loading, Sedov, and storage precision.
 - [CIE models](docs/models/cie.md) covers APEC, Wdem, Cempow, cooling flows,
-  and local cooling flows.
+  and [custom DEMs](docs/models/cie.md#custom-differential-emission-measures).
 - [NEI models](docs/models/nei.md) covers Nei, Rnei, Gnei, Pshock, Npshock,
   Sedov, and Equil.
 - [Resonance scattering](docs/models/resonance-scattering.md) covers the

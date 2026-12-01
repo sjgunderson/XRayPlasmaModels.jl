@@ -9,14 +9,17 @@ SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 Unitful = "1986cc42-f94f-5a68-af5c-568840ba703d"
 
 [weakdeps]
+ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 SpectralFitting = "f2c56810-742e-4b72-8bf4-27af3bb81a12"
 
 [extensions]
+XRayPlasmaModelsForwardDiffExt = "ForwardDiff"
 XRayPlasmaModelsSpectralFittingExt = "SpectralFitting"
 
 [compat]
 FITSFiles = "0.3.2"
 FITSIO = "0.17"
+ForwardDiff = "1"
 PhysicalConstants = "0.2.5"
 SpecialFunctions = "2"
 SpectralFitting = "0.7.3 - 0.7.4"
@@ -25,7 +28,8 @@ julia = "1.10"
 
 [extras]
 FITSIO = "525bcba6-941b-5504-bd06-fd0dc1a4d2eb"
+ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["FITSIO", "Test"]
+test = ["FITSIO", "ForwardDiff", "Test"]

@@ -14,19 +14,34 @@ function line_width_fractions(kT, thermal, velocity, constants::PlasmaConstants)
     return map(mass -> sqrt(thermal_scale / mass + turbulent), ATOMIC_MASSES)
 end
 
-function add_broadened_lines!(output, edges, lines, coefficients, fractions, columns)
-    energies = lines.energies
+line_centers(lines) = lines.energies
+line_elements(lines) = lines.elements
+synthesis_line_emissivity(lines, index) = lines.emissivities[index]
+
+function line_profile_edge(edge, center, scale)
+    # An unbounded wavelength bin has an exact CDF endpoint. Avoid
+    # multiplying infinity by a differentiated line width.
+    value = dem_primal(edge)
+    if isinf(value)
+        return value > 0 ? one(scale) : -one(scale)
+    end
+    return erf((edge - center) * scale)
+end
+
+function add_broadened_lines!(output, edges, lines, coefficients, fractions, columns; offgrid_wings = true)
+    centers = line_centers(lines)
+    elements = line_elements(lines)
     drivers = line_drivers(lines)
-    radius_fraction = GAUSSIAN_SIGMAS * maximum(fractions)
-    first_line = searchsortedfirst(energies, first(edges) / (1 + radius_fraction))
-    last_line = radius_fraction < 1 ? searchsortedlast(energies, last(edges) / (1 - radius_fraction)) :
-        length(energies)
+    radius_fraction = offgrid_wings ? GAUSSIAN_SIGMAS * maximum(fractions) : 0.0
+    first_line = searchsortedfirst(centers, first(edges) / (1 + radius_fraction))
+    last_line = radius_fraction < 1 ? searchsortedlast(centers, last(edges) / (1 - radius_fraction)) :
+        length(centers)
     @inbounds for j in first_line:last_line
-        center = energies[j]
-        z = lines.elements[j]
+        center = centers[j]
+        z = elements[j]
         sigma = center * fractions[z]
         column = spectrum_column_index(columns, z)
-        strength = coefficients[drivers[j]] * lines.emissivities[j]
+        strength = coefficients[drivers[j]] * synthesis_line_emissivity(lines, j)
         if iszero(sigma)
             if first(edges) <= center <= last(edges)
                 i = max(1, searchsortedfirst(edges, center) - 1)
@@ -39,9 +54,9 @@ function add_broadened_lines!(output, edges, lines, coefficients, fractions, col
         last_bin = min(size(output, 1), searchsortedfirst(edges, center + radius) - 1)
         first_bin > last_bin && continue
         scale = inv(sqrt(2) * sigma)
-        previous = erf((edges[first_bin] - center) * scale)
+        previous = line_profile_edge(edges[first_bin], center, scale)
         for i in first_bin:last_bin
-            current = erf((edges[i + 1] - center) * scale)
+            current = line_profile_edge(edges[i + 1], center, scale)
             output[i, column] += (current - previous) / 2 * strength
             previous = current
         end

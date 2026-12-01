@@ -17,7 +17,7 @@ bounds or to thaw a parameter. The adapter supports SpectralFitting 0.7.3 and
 0.7.4. The models use FITSFiles.jl to read the tables and run without an XSPEC
 runtime dependency.
 
-Fit-ready APEC, Wdem, Cempow, and cooling-flow models cache CIE spectra on
+Fit-ready APEC, Wdem, Cempow, CIEDEM, and cooling-flow models cache CIE spectra on
 the current energy grid when the grid, redshift, and velocity repeat. Temperature weights and normalization are still
 evaluated at each trial. Free abundances use separate contributions for the
 affected elements or tied abundance groups. The cache retains up to 64 MiB of
@@ -26,5 +26,7 @@ derivatives use direct synthesis. With multiple Julia threads, direct synthesis
 can split broadened models across temperature nodes.
 
 Pass `cache_spectra=false` to compare with direct synthesis.
+For `CIEDEM` with `method=:component_temperature`, the cache holds the integrated
+continuum and the line profiles are evaluated at the component temperatures.
 The [fit-grid cache notebook](../benchmarks/fit_grid_cache.ipynb) checks spectrum
 and gradient agreement and measures warm objective and gradient times.

@@ -85,6 +85,133 @@ flux = invokemodel(edges, source)
 other_flux = cempow(edges, db; Tmax=1.5, alpha=0.8, norm=1e-3)
 ```
 
+## Custom differential emission measures
+
+`cie_dem` evaluates a user-defined distribution using the loaded AtomDB CIE
+line and continuum files. `CIEDEM` uses the same distribution as an additive
+SpectralFitting model. A Julia callable receives the temperature `kT` in keV
+and a named tuple of parameters. It returns a finite, nonnegative shape
+proportional to dEM/d(kT). The package normalizes the distribution to unit
+integral, so `norm` or `K` controls the total plasma normalization.
+
+### Power-law DEM
+
+```julia
+import XRayPlasmaModels as pl
+using SpectralFitting
+
+db = pl.load("/path/to/apec_v3.1.3")
+edges = range(0.3, 8.0; length = 2001)
+
+powerlaw_dem(kT, p) = (kT / 1.0)^p.alpha
+
+flux = pl.cie_dem(edges, db, powerlaw_dem;
+    Tmin = 0.15, Tmax = 2.0, parameters = (alpha = -2.0,), norm = 1e-3)
+
+model = pl.CIEDEM(db, powerlaw_dem;
+    Tmin = 0.15, Tmax = 2.0,
+    parameters = (alpha = FitParam(-2.0; lower_limit = -8.0, upper_limit = 8.0),),
+    K = 1e-3)
+fit_flux = invokemodel(edges, model)
+```
+
+This convention is per keV. At `alpha = -1`, each decade in temperature
+contains equal emission measure. If your source gives dEM/dlog₁₀(kT), divide
+it by `kT * log(10)` inside the callable.
+
+Numeric shape parameters and temperature limits are frozen in `CIEDEM`.
+Pass a `FitParam` to fit them, with bounds that keep the limits ordered and
+inside the AtomDB temperature grid. The default limits span the loaded grid.
+`K` starts free. Use `abundance` for a shared APEC metal multiplier, or use
+`abundances = (Fe = FitParam(0.6),)` for named elements. Other elements in named
+mode use their reference-table values. Use `K_abundance` for potassium. The
+model shares its abundances, redshift, and velocity across all temperatures.
+Enable thermal broadening with `thermal_broadening = true` and supply a velocity
+in km/s for additional Gaussian broadening.
+
+### Breaks and numerical distributions
+
+```julia
+function broken_dem(kT, p)
+    slope = kT < p.Tbreak ? p.alpha_low : p.alpha_high
+    return (kT / p.Tbreak)^slope
+end
+
+broken = pl.CIEDEM(db, broken_dem;
+    Tmin = 0.15, Tmax = 2.0,
+    parameters = (Tbreak = FitParam(0.6; lower_limit = 0.2, upper_limit = 1.8),
+                  alpha_low = 1.5, alpha_high = -2.0),
+    breakpoints = p -> (p.Tbreak,),
+    K = 1e-3)
+```
+
+Supply breakpoints as a sorted tuple or vector of distinct temperatures
+strictly inside the integration limits. A breakpoint callback can compute
+them from the current fit parameters. The integrator splits at these points
+and at the native AtomDB temperature nodes. This preserves the moving-boundary
+contribution when differentiating a resolved break. For smooth functions,
+such as `exp(-kT / p.Tscale)`, the AtomDB intervals alone are usually sufficient.
+Add breakpoints around sharp features to resolve them within an interval.
+The temperature resolution of the emissivity still comes from the AtomDB grid.
+
+For tabulated differential values, pass a Julia interpolant as the callable
+and supply its interior knots as breakpoints. For integrated emission
+measures in temperature bins, use `DEMBins`. Each bin is uniform per keV and
+the relative integrated weights are preserved. A fit-ready model computes
+its AtomDB node weights when constructed.
+
+```julia
+dem_bins = pl.DEMBins([0.15, 0.4, 1.0, 2.0], [0.2, 0.5, 0.3])
+tabulated = pl.CIEDEM(db, dem_bins; K = 1e-3)
+```
+
+If a numerical solution changes with the fit parameters, supply
+`prepare = p -> solve_dem(p)`. It runs once per model evaluation. Your
+DEM callable then receives the returned solution in place of the parameter
+tuple. A breakpoint callable still receives the original parameter tuple.
+ForwardDiff can differentiate through Julia callbacks and numerical routines
+that accept dual numbers. For fitted redshift with unbroadened lines, the
+spectrum can jump when a line crosses an energy-bin edge.
+
+### Choosing how to synthesize the spectrum
+
+Both `cie_dem` and `CIEDEM` accept the following options.
+
+| Options | Temperature treatment | Continuum |
+| --- | --- | --- |
+| `method=:table` | Projects emission measure onto the native AtomDB temperatures and can cache complete node spectra. | Samples the energy midpoint, the default used by APEC. |
+| `method=:table, continuum=:integrated` | Uses the same temperature projection and cache. | Integrates the piecewise-linear continuum in energy, including any partial coverage at the ends of the table. The continuum flux adds consistently when subdividing bins. |
+| `method=:component_temperature` | Interpolates line emissivities and calculates the thermal width at each requested component temperature. | Converts the continuum to photons per angstrom and integrates in wavelength, following the APED convention. |
+
+The continuous power-law example above works with either method. Add
+`method=:component_temperature` to evaluate its quadrature points as separate
+components. This path reuses cached continuum spectra on a fixed fit grid and
+calculates line profiles at each requested temperature. The extra line evaluation
+can increase fit time, especially with many temperature samples.
+
+Use `DEMComponents` to compare the two methods at identical discrete
+temperatures. `DEMBins` describes a distribution that is continuous within
+each temperature bin. For an existing ISIS model with component normalizations,
+pass their sum as `K`.
+
+```julia
+temperatures = [0.25, 0.65, 1.35]  # keV
+component_norms = [2e-4, 5e-4, 3e-4]
+components = pl.DEMComponents(temperatures, component_norms)
+
+table_model = pl.CIEDEM(db, components; K = sum(component_norms),
+    continuum = :integrated, thermal_broadening = true)
+profile_model = pl.CIEDEM(db, components; K = sum(component_norms),
+    method = :component_temperature, thermal_broadening = true)
+```
+
+`velocity` is the turbulent Gaussian sigma in km/s in both methods. For the
+built-in ISIS thermal profile, convert `vturb` to `velocity = vturb / sqrt(2)`.
+The component-temperature method uses APED's inverse Lorentz factor for the
+photon rate at nonzero redshift. It uses AtomDB FITS wavelengths and the
+package's eight-sigma Gaussian wing cutoff. The wavelength-continuum routine
+uses APED's complete-bin rule at the ends of each tabulated continuum.
+
 ## Cooling-flow models
 
 | Family | SpectralFitting constructors | Standalone evaluators |
