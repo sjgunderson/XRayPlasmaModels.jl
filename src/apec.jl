@@ -75,25 +75,32 @@ emission_type(temperature::Real) = typeof(temperature)
 emission_type(node_weights::AbstractVector) = eltype(node_weights)
 
 function evaluate_cie(edges, db, abundances, options, emission;
-        redshift, normalization_redshift = redshift, norm, velocity)
+        redshift, normalization_redshift = redshift, norm, velocity, binning = :midpoint)
     T = promote_type(Float64, eltype(edges), emission_type(emission), typeof(redshift), typeof(norm),
         typeof(normalization_redshift), typeof(velocity), map(typeof, abundances)...)
     output = Vector{T}(undef, max(0, length(edges) - 1))
     return evaluate_cie!(output, edges, db, abundances, options, emission;
-        redshift, normalization_redshift, norm, velocity)
+        redshift, normalization_redshift, norm, velocity, binning)
 end
 
 function evaluate_cie!(output::AbstractVector, edges::AbstractVector, db, abundances, options, emission;
-        redshift, normalization_redshift = redshift, norm = 1.0, velocity, cache = nothing)
+        redshift, normalization_redshift = redshift, norm = 1.0, velocity, cache = nothing,
+        binning = :midpoint)
     require_cie(db)
     validate_spectrum_inputs(output, edges, abundances, redshift, norm, velocity)
-    if !add_cached_emission!(output, edges, db, abundances, options, emission, redshift, velocity, cache)
+    synthesize_cie!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning)
+    output .*= 1.0e14 * norm / (1.0 + normalization_redshift)
+    return output
+end
+
+function synthesize_cie!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning)
+    if !add_cached_emission!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning)
         source_edges, centers, widths = source_grid(edges, redshift)
+        source_edges = cie_binning_edges(source_edges, db.constants, binning)
         scales = abundance_scales(abundances, options)
         fill!(output, zero(eltype(output)))
-        add_emission!(output, source_edges, centers, widths, db, emission, scales, options.thermal, velocity)
+        add_emission!(output, source_edges, centers, widths, db, emission, scales, options.thermal, velocity, binning)
     end
-    output .*= 1.0e14 * norm / (1.0 + normalization_redshift)
     return output
 end
 
@@ -148,46 +155,47 @@ function emission_bracket(db, kT)
     return temperature_bracket(db.temperatures, kT)
 end
 
-function add_emission!(output, edges, centers, widths, db, kT::Real, scales, thermal, velocity)
+function add_emission!(output, edges, centers, widths, db, kT::Real, scales, thermal, velocity, binning)
     lower, upper, fraction = emission_bracket(db, kT)
     load_temperature_slices!(db, (lower, upper))
-    add_slice!(output, edges, centers, widths, db, lower, scales, 1 - fraction, thermal, velocity)
+    add_slice!(output, edges, centers, widths, db, lower, scales, 1 - fraction, thermal, velocity, nothing, binning)
     if lower != upper
-        add_slice!(output, edges, centers, widths, db, upper, scales, fraction, thermal, velocity)
+        add_slice!(output, edges, centers, widths, db, upper, scales, fraction, thermal, velocity, nothing, binning)
     end
     return nothing
 end
 
-function add_emission!(output, edges, centers, widths, db, weights::AbstractVector, scales, thermal, velocity)
+function add_emission!(output, edges, centers, widths, db, weights::AbstractVector, scales, thermal, velocity, binning)
     load_temperature_slices!(db, (i for i in eachindex(weights) if !iszero(weights[i])))
-    if Threads.nthreads() > 1 && (thermal || !iszero(velocity))
+    if Threads.nthreads() > 1 && binning !== :wavelength && (thermal || !iszero(velocity))
         indices = findall(weight -> !iszero(weight), weights)
         if length(indices) >= 4
             return add_threaded_emission!(output, edges, centers, widths, db, weights, indices,
-                scales, thermal, velocity)
+                scales, thermal, velocity, binning)
         end
     end
     for index in eachindex(weights)
         weight = weights[index]
         iszero(weight) && continue
-        add_slice!(output, edges, centers, widths, db, index, scales, weight, thermal, velocity)
+        add_slice!(output, edges, centers, widths, db, index, scales, weight, thermal, velocity, nothing, binning)
     end
     return nothing
 end
 
-function add_slice!(output, edges, centers, widths, db, index, scales, weight, thermal, velocity, columns = nothing)
+function add_slice!(output, edges, centers, widths, db, index, scales, weight, thermal, velocity, columns, binning)
     slice = temperature_slice(db, index)
     return add_slice!(output, edges, centers, widths, slice, db.temperatures[index], db.constants,
-        scales, weight, thermal, velocity, columns)
+        scales, weight, thermal, velocity, columns, binning)
 end
 
 function add_slice!(output, edges, centers, widths, slice::TemperatureSlice, temperature,
-        constants::PlasmaConstants, scales, weight, thermal, velocity, columns)
+        constants::PlasmaConstants, scales, weight, thermal, velocity, columns, binning)
     coefficients = map(scale -> weight * scale, scales)
     for (z, continuum) in slice.continua
         bins = spectrum_column(output, columns, z)
-        add_continuum!(bins, centers, widths, continuum, coefficients[z])
+        add_cie_continuum!(bins, edges, centers, widths, continuum, coefficients[z], constants, binning)
     end
+    binning === :wavelength && return nothing # Component-temperature lines are added separately.
     if thermal || !iszero(velocity)
         fractions = line_width_fractions(temperature, thermal, velocity, constants)
         add_broadened_lines!(output, edges, slice.lines, coefficients, fractions, columns)
@@ -198,7 +206,7 @@ function add_slice!(output, edges, centers, widths, slice::TemperatureSlice, tem
 end
 
 function add_threaded_emission!(output, edges, centers, widths, db, weights, indices,
-        scales, thermal, velocity)
+        scales, thermal, velocity, binning)
     # Each chunk writes to its own output and the caller reduces in chunk order.
     count = length(indices)
     workers = min(Threads.nthreads(), count)
@@ -211,7 +219,7 @@ function add_threaded_emission!(output, edges, centers, widths, db, weights, ind
         for i in start:stop
             index = indices[i]
             add_slice!(bins, edges, centers, widths, slices[i], db.temperatures[index], db.constants,
-                scales, weights[index], thermal, velocity, nothing)
+                scales, weights[index], thermal, velocity, nothing, binning)
         end
     end
     for bins in buffers
@@ -251,20 +259,24 @@ function add_continuum!(output, centers, widths, continuum, weight)
     return nothing
 end
 
-function add_lines!(output, edges, lines, coefficients, columns)
-    energies, emissivities = lines.energies, lines.emissivities
+function add_lines!(output, edges, lines, coefficients, columns; upper_edge_bin = false)
+    centers, elements = line_centers(lines), line_elements(lines)
     drivers = line_drivers(lines)
-    firstline = searchsortedfirst(energies, first(edges))
-    lastline = searchsortedlast(energies, last(edges))
+    firstline = searchsortedfirst(centers, first(edges))
+    lastline = searchsortedlast(centers, last(edges))
     firstline > lastline && return nothing
-    i = max(1, searchsortedfirst(edges, energies[firstline]) - 1)
+    i = if upper_edge_bin
+        min(size(output, 1), searchsortedlast(edges, centers[firstline]))
+    else
+        max(1, searchsortedfirst(edges, centers[firstline]) - 1)
+    end
     @inbounds for j in firstline:lastline
-        # XSPEC's line histogram assigns a line on an internal edge to the lower bin.
-        while i < size(output, 1) && energies[j] > edges[i + 1]
+        # XSPEC picks the lower energy bin. APED picks the higher wavelength bin.
+        while i < size(output, 1) && (upper_edge_bin ? centers[j] >= edges[i + 1] : centers[j] > edges[i + 1])
             i += 1
         end
-        z = lines.elements[j]
-        output[i, spectrum_column_index(columns, z)] += coefficients[drivers[j]] * emissivities[j]
+        z = elements[j]
+        output[i, spectrum_column_index(columns, z)] += coefficients[drivers[j]] * synthesis_line_emissivity(lines, j)
     end
     return nothing
 end

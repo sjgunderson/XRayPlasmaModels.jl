@@ -26,5 +26,7 @@ derivatives use direct synthesis. With multiple Julia threads, direct synthesis
 can split broadened models across temperature nodes.
 
 Pass `cache_spectra=false` to compare with direct synthesis.
+For `CIEDEM` with `method=:component_temperature`, the cache holds the integrated
+continuum and the line profiles are evaluated at the component temperatures.
 The [fit-grid cache notebook](../benchmarks/fit_grid_cache.ipynb) checks spectrum
 and gradient agreement and measures warm objective and gradient times.

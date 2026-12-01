@@ -173,6 +173,45 @@ ForwardDiff can differentiate through Julia callbacks and numerical routines
 that accept dual numbers. For fitted redshift with unbroadened lines, the
 spectrum can jump when a line crosses an energy-bin edge.
 
+### Choosing how to synthesize the spectrum
+
+Both `cie_dem` and `CIEDEM` accept the following options.
+
+| Options | Temperature treatment | Continuum |
+| --- | --- | --- |
+| `method=:table` | Projects emission measure onto the native AtomDB temperatures and can cache complete node spectra. | Samples the energy midpoint, the default used by APEC. |
+| `method=:table, continuum=:integrated` | Uses the same temperature projection and cache. | Integrates the piecewise-linear continuum in energy, including any partial coverage at the ends of the table. The continuum flux adds consistently when subdividing bins. |
+| `method=:component_temperature` | Interpolates line emissivities and calculates the thermal width at each requested component temperature. | Converts the continuum to photons per angstrom and integrates in wavelength, following the APED convention. |
+
+The continuous power-law example above works with either method. Add
+`method=:component_temperature` to evaluate its quadrature points as separate
+components. This path reuses cached continuum spectra on a fixed fit grid and
+calculates line profiles at each requested temperature. The extra line evaluation
+can increase fit time, especially with many temperature samples.
+
+Use `DEMComponents` to compare the two methods at identical discrete
+temperatures. `DEMBins` describes a distribution that is continuous within
+each temperature bin. For an existing ISIS model with component normalizations,
+pass their sum as `K`.
+
+```julia
+temperatures = [0.25, 0.65, 1.35]  # keV
+component_norms = [2e-4, 5e-4, 3e-4]
+components = pl.DEMComponents(temperatures, component_norms)
+
+table_model = pl.CIEDEM(db, components; K = sum(component_norms),
+    continuum = :integrated, thermal_broadening = true)
+profile_model = pl.CIEDEM(db, components; K = sum(component_norms),
+    method = :component_temperature, thermal_broadening = true)
+```
+
+`velocity` is the turbulent Gaussian sigma in km/s in both methods. For the
+built-in ISIS thermal profile, convert `vturb` to `velocity = vturb / sqrt(2)`.
+The component-temperature method uses APED's inverse Lorentz factor for the
+photon rate at nonzero redshift. It uses AtomDB FITS wavelengths and the
+package's eight-sigma Gaussian wing cutoff. The wavelength-continuum routine
+uses APED's complete-bin rule at the ends of each tabulated continuum.
+
 ## Cooling-flow models
 
 | Family | SpectralFitting constructors | Standalone evaluators |

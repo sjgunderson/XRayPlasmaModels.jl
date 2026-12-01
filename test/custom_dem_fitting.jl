@@ -46,5 +46,14 @@ import SpectralFitting as SF
         @test SF.invokemodel(edges, CIEDEM(db, bins; K = 0.002)) ≈
             cie_dem(edges, db, bins; norm = 0.002)
         @test !isempty(find_lines(model, 3.9, 4.1))
+
+        components = DEMComponents([1.8, 2.7], [1.0, 2.0])
+        for options in ((method = :component_temperature,), (continuum = :integrated,))
+            fit_model = CIEDEM(db, components; K = 0.002, options..., thermal_broadening = true)
+            standalone = cie_dem(edges, db, components; norm = 0.002, options..., thermal_broadening = true)
+            @test SF.invokemodel(edges, fit_model) ≈ standalone
+            @test SF.invokemodel(edges, fit_model) ≈ standalone
+            @test !isempty(find_lines(fit_model, 3.9, 4.1))
+        end
     end
 end

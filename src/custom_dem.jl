@@ -41,6 +41,37 @@ struct DEMBins{T<:AbstractVector,W<:AbstractVector}
     end
 end
 
+"""
+    DEMComponents(temperatures, weights)
+
+Specify discrete plasma components with temperatures in keV and nonnegative
+emission-measure weights. The sum of the weights is normalized to one.
+Use the model normalization for the total.
+"""
+struct DEMComponents{T<:Real,W<:Real}
+    temperatures::Vector{T}
+    weights::Vector{W}
+
+    function DEMComponents(temperatures, weights)
+        ts, ws = collect(temperatures), collect(weights)
+        length(ts) == length(ws) > 0 ||
+            throw(DimensionMismatch("Supply one weight per component temperature"))
+        all(valid_dem_temperature, ts) ||
+            throw(ArgumentError("Component temperatures must be positive and finite"))
+        all(valid_dem_density, ws) ||
+            throw(ArgumentError("Component weights must be finite and nonnegative"))
+        order = sortperm(ts; by = dem_primal)
+        ts = dem_numeric_vector(ts[order])
+        ws = normalize_dem_weights!(dem_numeric_vector(ws[order]))
+        return new{eltype(ts),eltype(ws)}(ts, ws)
+    end
+end
+
+function dem_numeric_vector(values)
+    T = foldl((T, value) -> promote_type(T, typeof(value)), values; init = Float64)
+    return convert(Vector{T}, values)
+end
+
 struct DEMLaw{F,B,P}
     density::F
     breakpoints::B
@@ -66,32 +97,39 @@ function dem_temperature_limits(db, Tmin, Tmax)
     return lo, hi
 end
 
+function dem_quadrature_point(density, p, lo, halfwidth, x, w)
+    offset = lo * expm1((1 + x) * halfwidth)
+    kT = lo + offset
+    value = density(kT, p)
+    valid_dem_density(value) ||
+        throw(DomainError(value, "The DEM at $(dem_primal(kT)) keV must be finite and nonnegative"))
+    return offset, (w * halfwidth * kT) * value # d(kT) = kT * d(log(kT))
+end
+
 function integrated_dem_pair(density, p, lo, hi, t1, t2)
     halfwidth = log1p((hi - lo) / lo) / 2
     return mapreduce((a, b) -> (a[1] + b[1], a[2] + b[2]), DEM_QUADRATURE) do (x, w)
-        offset = lo * expm1((1 + x) * halfwidth)
-        kT = lo + offset
-        value = density(kT, p)
-        valid_dem_density(value) ||
-            throw(DomainError(value, "The DEM at $(dem_primal(kT)) keV must be finite and nonnegative"))
-        measure = (w * halfwidth * kT) * value # d(kT) = kT * d(log(kT))
+        offset, measure = dem_quadrature_point(density, p, lo, halfwidth, x, w)
         fraction = ((lo - t1) + offset) / (t2 - t1)
         return measure * (1 - fraction), measure * fraction
     end
 end
 
+# A movable limit coincident with a table node belongs to the interval on
+# its interior side. Interval selection uses the primal values only.
+dem_intervals(temperatures, lo, hi) =
+    searchsortedlast(temperatures, dem_primal(lo)):(searchsortedfirst(temperatures, dem_primal(hi)) - 1)
+
+dem_interval_bounds(lo, hi, t1, t2) =
+    (dem_primal(lo) >= t1 ? lo : t1, dem_primal(hi) <= t2 ? hi : t2)
+
 function project_custom_dem(integrate, temperatures, limits, ::Type{T}) where {T}
     weights = zeros(T, length(temperatures))
     for j in 1:(length(limits) - 1)
         lo, hi = limits[j], limits[j + 1]
-        # At a native node keep the moving bound in the interval on its
-        # interior side. Only interval selection uses the primal value.
-        first_interval = searchsortedlast(temperatures, dem_primal(lo))
-        last_interval = searchsortedfirst(temperatures, dem_primal(hi)) - 1
-        for i in first_interval:last_interval
+        for i in dem_intervals(temperatures, lo, hi)
             t1, t2 = temperatures[i], temperatures[i + 1]
-            left = i == first_interval ? lo : t1
-            right = i == last_interval ? hi : t2
+            left, right = dem_interval_bounds(lo, hi, t1, t2)
             low_weight, high_weight = integrate(j, left, right, t1, t2)
             W = promote_type(eltype(weights), typeof(low_weight), typeof(high_weight))
             # A callable can return a wider type than its explicit parameters.
@@ -100,6 +138,10 @@ function project_custom_dem(integrate, temperatures, limits, ::Type{T}) where {T
             weights[i + 1] += high_weight
         end
     end
+    return normalize_dem_weights!(weights)
+end
+
+function normalize_dem_weights!(weights)
     total = sum(weights)
     valid_dem_density(total) && dem_primal(total) > 0 ||
         throw(DomainError(total, "The integrated DEM must be finite and positive"))
@@ -107,11 +149,16 @@ function project_custom_dem(integrate, temperatures, limits, ::Type{T}) where {T
     return weights
 end
 
-function custom_dem_weights(db, law::DEMLaw, Tmin, Tmax, p::NamedTuple)
+function custom_dem_limits(db, law::DEMLaw, Tmin, Tmax, p)
     lo, hi = dem_temperature_limits(db, Tmin, Tmax)
     limits = dem_limits(lo, dem_breakpoints(law.breakpoints, p), hi)
     all(valid_dem_temperature, limits) && ordered_dem_temperatures(limits) ||
         throw(ArgumentError("DEM breakpoints must be finite, strictly increasing, and inside the temperature limits"))
+    return limits, lo, hi
+end
+
+function custom_dem_weights(db, law::DEMLaw, Tmin, Tmax, p::NamedTuple)
+    limits, lo, hi = custom_dem_limits(db, law, Tmin, Tmax, p)
     state = law.prepare(p)
     parameter_types = map(value -> value isa Real ? typeof(value) : Float64, values(p))
     T = promote_type(Float64, typeof(lo), typeof(hi), parameter_types...)
@@ -131,6 +178,23 @@ function custom_dem_weights(db, bins::DEMBins)
         return measure * (1 - fraction), measure * fraction
     end
 end
+
+function custom_dem_binning(method, continuum)
+    if method === :table
+        binning = something(continuum, :midpoint)
+        binning in (:midpoint, :integrated) ||
+            throw(ArgumentError("The table method accepts continuum=:midpoint or :integrated"))
+        return binning
+    elseif method === :component_temperature
+        continuum in (nothing, :wavelength) ||
+            throw(ArgumentError("The component-temperature method integrates the continuum in wavelength"))
+        return :wavelength
+    end
+    throw(ArgumentError("Choose method=:table or :component_temperature"))
+end
+
+custom_dem_emission(db, dem, binning, args...) = binning === :wavelength ?
+    custom_dem_components(db, dem, args...) : custom_dem_weights(db, dem, args...)
 
 custom_dem_element(name) = name === :K ? :K_abundance : name
 
@@ -154,29 +218,33 @@ custom_dem_abundances(::Val{:full}, p, _options) =
 function custom_dem_spectrum(output, edges, db, dem; Tmin = nothing, Tmax = nothing,
         parameters::NamedTuple = (;), breakpoints = (), prepare = identity, norm::Real = 1.0,
         abundance = nothing, abundances = nothing, abundance_table = :angr, trace_abundance = 1.0,
-        redshift::Real = 0.0, thermal_broadening::Bool = false, velocity::Real = 0.0)
-    weights = if dem isa DEMBins
+        redshift::Real = 0.0, thermal_broadening::Bool = false, velocity::Real = 0.0,
+        method = :table, continuum = nothing)
+    binning = custom_dem_binning(method, continuum)
+    emission = if dem isa Union{DEMBins,DEMComponents}
         if !(isnothing(Tmin) && isnothing(Tmax) && isempty(parameters) &&
                 breakpoints === () && prepare === identity)
-            throw(ArgumentError("DEMBins supplies its own temperatures and weights"))
+            throw(ArgumentError("A binned or discrete DEM supplies its own temperatures and weights"))
         end
-        custom_dem_weights(db, dem)
+        custom_dem_emission(db, dem, binning)
     else
         law = DEMLaw(dem, breakpoints, prepare)
-        custom_dem_weights(db, law, Tmin, Tmax, parameters)
+        custom_dem_emission(db, law, binning, Tmin, Tmax, parameters)
     end
     kind, p = custom_dem_abundance_parameters(abundance, abundances)
     options = apec_options(abundance_table, trace_abundance, thermal_broadening)
     scales = custom_dem_abundances(kind, p, options)
-    if isnothing(output)
-        return evaluate_cie(edges, db, scales, options, weights; redshift, norm, velocity)
-    end
-    return evaluate_cie!(output, edges, db, scales, options, weights; redshift, norm, velocity)
+    return evaluate_custom_dem!(output, edges, db, scales, options, emission; redshift, norm, velocity, binning)
 end
+
+evaluate_custom_dem!(::Nothing, edges, db, scales, options, weights::AbstractVector; kwargs...) =
+    evaluate_cie(edges, db, scales, options, weights; kwargs...)
+evaluate_custom_dem!(output::AbstractVector, edges, db, scales, options, weights::AbstractVector; kwargs...) =
+    evaluate_cie!(output, edges, db, scales, options, weights; kwargs...)
 
 """
     cie_dem(edges, db, dem; Tmin, Tmax, parameters = (;), breakpoints = (), norm = 1.0, ...)
-    cie_dem(edges, db, bins::DEMBins; norm = 1.0, ...)
+    cie_dem(edges, db, dem::Union{DEMBins,DEMComponents}; norm = 1.0, ...)
 
 Evaluate a custom CIE temperature distribution on observed energy bin edges in
 keV. The result is integrated photon flux per bin. A Julia callable `dem(kT, p)`
@@ -188,6 +256,11 @@ Use `breakpoints` for known sharp features, as a sorted tuple or vector of
 interior temperatures or a callable `p -> (p.Tbreak,)`. An optional
 `prepare(p)` runs once per trial, and its result is passed to `dem` in place of
 `p`. Breakpoints always receive the original parameters.
+
+Use `method=:component_temperature` for thermal widths at the requested
+component temperatures and wavelength-space binning. With the default
+`method=:table`, pass `continuum=:integrated` for bin-integrated energy-space
+continuum.
 """
 cie_dem(edges::AbstractVector, db::AtomDB, dem; kwargs...) =
     custom_dem_spectrum(nothing, edges, db, dem; kwargs...)

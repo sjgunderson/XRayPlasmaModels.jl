@@ -30,7 +30,7 @@ export Wdem, Vwdem, Vvwdem, Bwdem, Bvwdem, Bvvwdem
 export Cempow, Vcempow, Bcempow, Bvcempow
 export wdem, vwdem, vvwdem, bwdem, bvwdem, bvvwdem
 export cempow, vcempow, bcempow, bvcempow
-export CIEDEM, DEMBins, cie_dem, cie_dem!
+export CIEDEM, DEMBins, DEMComponents, cie_dem, cie_dem!
 export Coolflow, Vcoolflow, Bcoolflow, Bvcoolflow, Mkcflow, Vmcflow
 export Cph, Vcph, Bcph, Bvcph, CoolingCosmology
 export coolflow, vcoolflow, bcoolflow, bvcoolflow, mkcflow, vmcflow
@@ -45,6 +45,7 @@ include("abundances.jl")
 include("atomdb.jl")
 include("broadening.jl")
 include("apec.jl")
+include("continuum_binning.jl")
 include("nei.jl")
 include("resonance.jl")
 include("nei_shocks.jl")
@@ -53,6 +54,7 @@ include("dem.jl")
 include("custom_dem.jl")
 include("cooling.jl")
 include("line_search.jl")
+include("component_dem.jl")
 
 """
     Apec(db::AtomDB; K, kT, abundance, redshift)
@@ -124,12 +126,12 @@ const Vmcflow = Vcoolflow
 
 """
     CIEDEM(db, dem; Tmin, Tmax, parameters = (;), K = 1.0, ...)
-    CIEDEM(db, bins::DEMBins; K = 1.0, ...)
+    CIEDEM(db, dem::Union{DEMBins,DEMComponents}; K = 1.0, ...)
 
 Construct a fit-ready additive CIE model after loading SpectralFitting.jl.
-Pass a Julia function `dem(kT, p)` or a set of integrated temperature-bin
-weights. `K` is the total plasma normalization. See [`cie_dem`](@ref) for
-the temperature and DEM conventions.
+Pass a Julia function `dem(kT, p)`, integrated temperature-bin weights, or
+discrete components. `K` is the total plasma normalization. See
+[`cie_dem`](@ref) for the temperature and synthesis conventions.
 """
 function CIEDEM end
 

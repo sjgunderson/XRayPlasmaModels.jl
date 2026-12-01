@@ -19,6 +19,7 @@ mutable struct SpectrumGrid
     widths::Vector{Float64}
     redshift::Float64
     velocity::Float64
+    binning::Symbol
     options::ApecOptions
     reference_abundances::NTuple{30,Float64}
     basis::Union{Nothing,SpectrumBasis}
@@ -53,11 +54,12 @@ cache_value(x::Float64) = x
 cache_value(_x) = nothing
 cache_constant(x) = cache_value(x)
 
-function add_cached_emission!(_output, _edges, _db, _abundances, _options, _emission, _z, _v, ::Nothing)
+function add_cached_emission!(_output, _edges, _db, _abundances, _options, _emission, _z, _v, ::Nothing, _binning)
     return false
 end
 
-function add_cached_emission!(output, edges, db, abundances, options, emission, redshift, velocity, cache::SpectrumCache)
+function add_cached_emission!(output, edges, db, abundances, options, emission, redshift, velocity,
+        cache::SpectrumCache, binning)
     eltype(edges) === Float64 || return false
     cache_value(zero(eltype(output))) === 0.0 || return false
     z = cache_constant(redshift)
@@ -69,15 +71,16 @@ function add_cached_emission!(output, edges, db, abundances, options, emission, 
     return lock(cache.lock) do
         grid = cache.grid
         if isnothing(grid) || z != grid.redshift || v != grid.velocity || options !== grid.options ||
-                edges != grid.observed_edges
+                binning !== grid.binning || edges != grid.observed_edges
             # Build templates only after two evaluations share a geometry.
             # A fit varying redshift or velocity can often use direct synthesis.
             observed = collect(edges)
             source, centers, widths = source_grid(observed, z)
-            cache.grid = SpectrumGrid(observed, source, centers, widths, z, v, options, values, nothing)
+            source = cie_binning_edges(source, db.constants, binning)
+            cache.grid = SpectrumGrid(observed, source, centers, widths, z, v, binning, options, values, nothing)
             fill!(output, zero(eltype(output)))
             add_emission!(output, source, centers, widths, db, emission,
-                abundance_scales(abundances, options), options.thermal, v)
+                abundance_scales(abundances, options), options.thermal, v, binning)
             return true
         end
 
@@ -149,12 +152,13 @@ function add_binned_slice!(output, grid, basis, db, index, weight, abundances)
     if isnothing(spectrum)
         if basis.count == basis.capacity
             add_slice!(output, grid.source_edges, grid.centers, grid.widths, db, index,
-                abundance_scales(abundances, grid.options), weight, grid.options.thermal, grid.velocity)
+                abundance_scales(abundances, grid.options), weight, grid.options.thermal, grid.velocity,
+                nothing, grid.binning)
             return nothing
         end
         spectrum = zeros(length(grid.widths), 1 + length(basis.representatives))
         add_slice!(spectrum, grid.source_edges, grid.centers, grid.widths, db, index,
-            basis.scales, 1.0, grid.options.thermal, grid.velocity, basis.columns)
+            basis.scales, 1.0, grid.options.thermal, grid.velocity, basis.columns, grid.binning)
         basis.spectra[index] = spectrum
         basis.count += 1
     end
