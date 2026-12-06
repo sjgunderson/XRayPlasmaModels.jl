@@ -245,7 +245,7 @@ function custom_nei_emission_nodes(data, constants, zones, temperatures, total)
 end
 
 function evaluate_custom_nei!(output, edges, db, options, abundances, model, parameters;
-        redshift, norm = 1.0, velocity)
+        redshift, norm = 1.0, velocity, profile = nothing)
     data = require_nei(db)
     states = custom_nei_zones(model, parameters)
     states isa Union{Tuple,AbstractVector} && all(zone -> zone isa NEIZone, states) ||
@@ -256,7 +256,7 @@ function evaluate_custom_nei!(output, edges, db, options, abundances, model, par
     valid_dem_density(total) && dem_primal(total) > 0 ||
         throw(DomainError(total, "The total zone weight must be finite and positive"))
     temperatures = map(zone -> emitting_temperature(zone.state), zones)
-    T = promote_type(Float64, eltype(edges), typeof(redshift), typeof(norm), typeof(velocity),
+    T = promote_type(Float64, eltype(edges), typeof(redshift), typeof(norm), typeof(velocity), profile_parameter_type(profile),
         map(typeof, abundances)...)
     for (zone, kT) in zip(zones, temperatures)
         T = promote_type(T, typeof(kT), typeof(zone.weight), ion_fraction_type(zone.state))
@@ -284,7 +284,7 @@ function evaluate_custom_nei!(output, edges, db, options, abundances, model, par
     fill!(output, zero(eltype(output)))
     for i in indices
         add_nei_slice!(output, source_edges, centers, widths, slices[i], view(coefficients, :, i),
-            1.0, data.temperatures[i], options.thermal, velocity, db.constants)
+            1.0, data.temperatures[i], options.thermal, velocity, db.constants; profile)
     end
     output .*= 1e14 * norm / (1 + redshift)
     return output
@@ -297,12 +297,14 @@ custom_nei_abundances(::Val{:full}, parameters, options) =
 
 function custom_nei_spectrum(output, edges, db, model; parameters::NamedTuple = (;),
         abundance = nothing, abundances = nothing, abundance_table = :angr, trace_abundance = nothing,
-        thermal_broadening::Bool = false, velocity::Real = 0.0, redshift::Real = 0.0, norm::Real = 1.0)
+        thermal_broadening::Bool = false, velocity::Real = 0.0, redshift::Real = 0.0, norm::Real = 1.0,
+        line_profile = nothing, profile_parameters::NamedTuple = (;))
+    profile = configure_line_profile(line_profile, profile_parameters, thermal_broadening, !iszero(velocity))
     kind, values = custom_dem_abundance_parameters(abundance, abundances)
     options = nei_options(kind, abundance_table, trace_abundance, thermal_broadening)
     scales = custom_nei_abundances(kind, values, options)
     return evaluate_custom_nei!(output, edges, db, options, scales, model, parameters;
-        redshift, norm, velocity)
+        redshift, norm, velocity, profile = prepare_line_profile(profile, profile_parameters))
 end
 
 """
@@ -312,6 +314,10 @@ Evaluate an experimental custom NEI spectrum in integrated photon flux per bin.
 Pass a Julia callable `model(p)` returning one or more [`NEIZone`](@ref) values,
 or pass fixed zones directly. Zone weights are relative and `norm` sets the
 total plasma normalization. The interface will be further updated.
+
+Pass `line_profile` and a named tuple of `profile_parameters` to supply a
+custom intrinsic line shape. See [`LineProfile`](@ref) and
+[`LineProfileDensity`](@ref) for the callback interface.
 """
 custom_nei(edges::AbstractVector, db::AtomDB, model; kwargs...) =
     custom_nei_spectrum(nothing, edges, db, model; kwargs...)

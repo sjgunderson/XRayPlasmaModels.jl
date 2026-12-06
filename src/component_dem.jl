@@ -105,7 +105,7 @@ function synthesis_line_emissivity(lines::ComponentLineSpectrum, index)
     return (1 - lines.fraction) * lo + lines.fraction * hi
 end
 
-function add_component_lines!(output, wavelength_edges, db, components, scales, thermal, velocity)
+function add_component_lines!(output, wavelength_edges, db, components, scales, thermal, velocity, profile)
     # Samples are sorted by temperature so one line pair is enough at a time.
     pair = nothing
     previous = 0
@@ -118,7 +118,10 @@ function add_component_lines!(output, wavelength_edges, db, components, scales, 
         end
         lines = ComponentLineSpectrum(pair, fraction)
         coefficients = map(scale -> weight * scale, scales)
-        if thermal || !iszero(velocity)
+        if !isnothing(profile)
+            add_profiled_lines!(output, wavelength_edges, lines, coefficients, nothing, kT, db.constants,
+                profile, Val(:wavelength); offgrid_wings = false)
+        elseif thermal || !iszero(velocity)
             widths = line_width_fractions(kT, thermal, velocity, db.constants)
             add_broadened_lines!(output, wavelength_edges, lines, coefficients, widths, nothing;
                 offgrid_wings = false)
@@ -130,16 +133,16 @@ function add_component_lines!(output, wavelength_edges, db, components, scales, 
 end
 
 function evaluate_custom_dem!(::Nothing, edges, db, abundances, options, components::DEMComponents;
-        redshift, norm, velocity, binning)
+        redshift, norm, velocity, binning, profile = nothing)
     T = promote_type(Float64, eltype(edges), eltype(components.temperatures), eltype(components.weights),
-        typeof(redshift), typeof(norm), typeof(velocity), map(typeof, abundances)...)
+        typeof(redshift), typeof(norm), typeof(velocity), profile_parameter_type(profile), map(typeof, abundances)...)
     output = Vector{T}(undef, max(0, length(edges) - 1))
     return evaluate_custom_dem!(output, edges, db, abundances, options, components;
-        redshift, norm, velocity, binning)
+        redshift, norm, velocity, binning, profile)
 end
 
 function evaluate_custom_dem!(output::AbstractVector, edges, db, abundances, options, components::DEMComponents;
-        redshift, norm = 1.0, velocity, cache = nothing, binning)
+        redshift, norm = 1.0, velocity, cache = nothing, binning, profile = nothing)
     validate_spectrum_inputs(output, edges, abundances, redshift, norm, velocity)
     weights = custom_dem_weights(db, components)
     # Continuum linearity lets this path reuse binned node continua even when
@@ -147,7 +150,7 @@ function evaluate_custom_dem!(output::AbstractVector, edges, db, abundances, opt
     synthesize_cie!(output, edges, db, abundances, options, weights, redshift, 0.0, cache, binning)
     wavelength_edges = cie_binning_edges(edges .* (1.0 + redshift), db.constants, binning)
     add_component_lines!(view(output, reverse(eachindex(output))), wavelength_edges, db, components,
-        abundance_scales(abundances, options), options.thermal, velocity)
+        abundance_scales(abundances, options), options.thermal, velocity, profile)
     # In the APED convention the photon rate scales by inverse Lorentz gamma.
     shift = 1 + redshift
     output .*= 1e14 * norm * (2 * shift / (1 + shift^2))

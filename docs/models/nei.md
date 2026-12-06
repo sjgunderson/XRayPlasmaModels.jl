@@ -139,6 +139,8 @@ give relative emission measures and are normalized to sum to one. Set the
 overall normalization with `K` for fitting or `norm` for direct evaluation.
 Numeric callback parameters are fixed in `CustomNEI`. Pass `FitParam` to
 fit them. As with built-in NEI models, the emitting temperature is in keV.
+The [custom line profile guide](line-profiles.md) shows how to add a fitted
+intrinsic line shape using the same model interface.
 
 ### Evolve a temperature history
 

@@ -75,31 +75,34 @@ emission_type(temperature::Real) = typeof(temperature)
 emission_type(node_weights::AbstractVector) = eltype(node_weights)
 
 function evaluate_cie(edges, db, abundances, options, emission;
-        redshift, normalization_redshift = redshift, norm, velocity, binning = :midpoint)
+        redshift, normalization_redshift = redshift, norm, velocity, binning = :midpoint, profile = nothing)
     T = promote_type(Float64, eltype(edges), emission_type(emission), typeof(redshift), typeof(norm),
-        typeof(normalization_redshift), typeof(velocity), map(typeof, abundances)...)
+        typeof(normalization_redshift), typeof(velocity), profile_parameter_type(profile), map(typeof, abundances)...)
     output = Vector{T}(undef, max(0, length(edges) - 1))
     return evaluate_cie!(output, edges, db, abundances, options, emission;
-        redshift, normalization_redshift, norm, velocity, binning)
+        redshift, normalization_redshift, norm, velocity, binning, profile)
 end
 
 function evaluate_cie!(output::AbstractVector, edges::AbstractVector, db, abundances, options, emission;
         redshift, normalization_redshift = redshift, norm = 1.0, velocity, cache = nothing,
-        binning = :midpoint)
+        binning = :midpoint, profile = nothing)
     require_cie(db)
     validate_spectrum_inputs(output, edges, abundances, redshift, norm, velocity)
-    synthesize_cie!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning)
+    synthesize_cie!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning, profile)
     output .*= 1.0e14 * norm / (1.0 + normalization_redshift)
     return output
 end
 
-function synthesize_cie!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning)
-    if !add_cached_emission!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning)
+function synthesize_cie!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning,
+        profile = nothing)
+    if !isnothing(profile) ||
+            !add_cached_emission!(output, edges, db, abundances, options, emission, redshift, velocity, cache, binning)
         source_edges, centers, widths = source_grid(edges, redshift)
         source_edges = cie_binning_edges(source_edges, db.constants, binning)
         scales = abundance_scales(abundances, options)
         fill!(output, zero(eltype(output)))
-        add_emission!(output, source_edges, centers, widths, db, emission, scales, options.thermal, velocity, binning)
+        add_emission!(output, source_edges, centers, widths, db, emission, scales, options.thermal, velocity,
+            binning, profile)
     end
     return output
 end
@@ -155,19 +158,23 @@ function emission_bracket(db, kT)
     return temperature_bracket(db.temperatures, kT)
 end
 
-function add_emission!(output, edges, centers, widths, db, kT::Real, scales, thermal, velocity, binning)
+function add_emission!(output, edges, centers, widths, db, kT::Real, scales, thermal, velocity, binning,
+        profile = nothing)
     lower, upper, fraction = emission_bracket(db, kT)
     load_temperature_slices!(db, (lower, upper))
-    add_slice!(output, edges, centers, widths, db, lower, scales, 1 - fraction, thermal, velocity, nothing, binning)
+    add_slice!(output, edges, centers, widths, db, lower, scales, 1 - fraction, thermal, velocity, nothing,
+        binning, profile)
     if lower != upper
-        add_slice!(output, edges, centers, widths, db, upper, scales, fraction, thermal, velocity, nothing, binning)
+        add_slice!(output, edges, centers, widths, db, upper, scales, fraction, thermal, velocity, nothing,
+            binning, profile)
     end
     return nothing
 end
 
-function add_emission!(output, edges, centers, widths, db, weights::AbstractVector, scales, thermal, velocity, binning)
+function add_emission!(output, edges, centers, widths, db, weights::AbstractVector, scales, thermal, velocity,
+        binning, profile = nothing)
     load_temperature_slices!(db, (i for i in eachindex(weights) if !iszero(weights[i])))
-    if Threads.nthreads() > 1 && binning !== :wavelength && (thermal || !iszero(velocity))
+    if isnothing(profile) && Threads.nthreads() > 1 && binning !== :wavelength && (thermal || !iszero(velocity))
         indices = findall(weight -> !iszero(weight), weights)
         if length(indices) >= 4
             return add_threaded_emission!(output, edges, centers, widths, db, weights, indices,
@@ -177,26 +184,31 @@ function add_emission!(output, edges, centers, widths, db, weights::AbstractVect
     for index in eachindex(weights)
         weight = weights[index]
         iszero(weight) && continue
-        add_slice!(output, edges, centers, widths, db, index, scales, weight, thermal, velocity, nothing, binning)
+        add_slice!(output, edges, centers, widths, db, index, scales, weight, thermal, velocity, nothing,
+            binning, profile)
     end
     return nothing
 end
 
-function add_slice!(output, edges, centers, widths, db, index, scales, weight, thermal, velocity, columns, binning)
+function add_slice!(output, edges, centers, widths, db, index, scales, weight, thermal, velocity, columns, binning,
+        profile = nothing)
     slice = temperature_slice(db, index)
     return add_slice!(output, edges, centers, widths, slice, db.temperatures[index], db.constants,
-        scales, weight, thermal, velocity, columns, binning)
+        scales, weight, thermal, velocity, columns, binning, profile)
 end
 
 function add_slice!(output, edges, centers, widths, slice::TemperatureSlice, temperature,
-        constants::PlasmaConstants, scales, weight, thermal, velocity, columns, binning)
+        constants::PlasmaConstants, scales, weight, thermal, velocity, columns, binning, profile = nothing)
     coefficients = map(scale -> weight * scale, scales)
     for (z, continuum) in slice.continua
         bins = spectrum_column(output, columns, z)
         add_cie_continuum!(bins, edges, centers, widths, continuum, coefficients[z], constants, binning)
     end
     binning === :wavelength && return nothing # Component-temperature lines are added separately.
-    if thermal || !iszero(velocity)
+    if !isnothing(profile)
+        add_profiled_lines!(output, edges, slice.lines, coefficients, columns, temperature, constants,
+            profile, Val(:energy))
+    elseif thermal || !iszero(velocity)
         fractions = line_width_fractions(temperature, thermal, velocity, constants)
         add_broadened_lines!(output, edges, slice.lines, coefficients, fractions, columns)
     else

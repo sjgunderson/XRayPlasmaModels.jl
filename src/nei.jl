@@ -378,12 +378,14 @@ function advance_ions!(fractions, table, kT, duration, displacement, modes)
 end
 
 function add_nei_slice!(output, edges, centers, widths, slice::NEITemperatureSlice, coefficients,
-        weight, kT, thermal, velocity, constants; resonance = nothing, rs_column = nothing)
+        weight, kT, thermal, velocity, constants; resonance = nothing, rs_column = nothing, profile = nothing)
     scaled = coefficients .* weight
     for (driver, continuum) in slice.continua
         add_continuum!(output, centers, widths, continuum, scaled[driver])
     end
-    if thermal || !iszero(velocity)
+    if !isnothing(profile)
+        add_profiled_lines!(output, edges, slice.lines, scaled, nothing, kT, constants, profile, Val(:energy))
+    elseif thermal || !iszero(velocity)
         widths_fraction = line_width_fractions(kT, thermal, velocity, constants)
         add_broadened_lines!(output, edges, slice.lines, scaled, widths_fraction, nothing)
         if !isnothing(resonance)

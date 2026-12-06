@@ -24,5 +24,13 @@ import SpectralFitting as SF
         fitted_history = CustomNEI(db, history_model; parameters = (age = SF.FitParam(3e11),), K = 2e-3)
         @test SF.invokemodel(edges, fitted_history) ≈
             rnei(edges, db; kT = 2.0, kT_init = 3.0, tau = 3e11, norm = 2e-3)
+
+        line_edges = (db.constants.kev_angstrom / 4) ./ [1.03, 1.003, 0.99, 0.98]
+        profiled = CustomNEI(db, carbon_model; parameters, K = 2e-3, line_profile = TEST_SQUARE_PROFILE,
+            profile_parameters = (width = SF.FitParam(0.04; lower_limit = 0.001),))
+        @test SF.parameter_names(profiled) == (:K, :ionized, :abundance, :redshift, :width)
+        @test SF.invokemodel(line_edges, profiled) ≈ custom_nei(line_edges, db, carbon_model;
+            parameters = (ionized = 0.4,), norm = 2e-3, line_profile = TEST_SQUARE_PROFILE,
+            profile_parameters = (width = 0.04,))
     end
 end

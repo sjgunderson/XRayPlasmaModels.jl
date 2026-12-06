@@ -87,6 +87,9 @@ other_flux = cempow(edges, db; Tmax=1.5, alpha=0.8, norm=1e-3)
 
 ## Custom differential emission measures
 
+Use a [custom line profile](line-profiles.md) to fit a non-Gaussian line shape
+with either CIE synthesis method.
+
 `cie_dem` evaluates a user-defined distribution using the loaded AtomDB CIE
 line and continuum files. `CIEDEM` uses the same distribution as an additive
 SpectralFitting model. A Julia callable receives the temperature `kT` in keV

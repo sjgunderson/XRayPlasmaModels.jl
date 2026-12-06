@@ -1,3 +1,5 @@
+using XRayPlasmaModels: configure_line_profile, prepare_line_profile
+
 # Callback models carry user-named parameters in a tuple. Override the
 # SpectralFitting reflection that normally discovers parameters as fields.
 const CustomPlasmaModel = Union{CustomDEMModel,CustomNEIModel}
@@ -27,3 +29,15 @@ SpectralFitting.parameter_vector(model::CustomPlasmaNumericModel) = collect(cust
 
 select_custom_parameters(parameters, ::Val{Names}) where {Names} =
     NamedTuple{Names}(map(name -> getproperty(parameters, name), Names))
+
+function fit_line_profile(line_profile, parameters, thermal, velocity, reserved)
+    profile = configure_line_profile(line_profile, parameters, thermal, !isnothing(velocity))
+    for name in keys(parameters)
+        name in reserved && throw(ArgumentError("Line profile parameter name $name is already reserved by the plasma model"))
+    end
+    return profile, map(p -> fit_parameter(p, -Inf, Inf, true), parameters)
+end
+
+fit_prepared_line_profile(model) =
+    prepare_line_profile(getfield(model, :line_profile),
+        select_custom_parameters(model.parameters, getfield(model, :profile_names)))
