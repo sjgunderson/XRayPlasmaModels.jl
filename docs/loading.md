@@ -1,83 +1,91 @@
 # Loading AtomDB
 
-`XRayPlasmaModels.load` opens local AtomDB tables and returns an `AtomDB`
-handle. Use the same handle for spectrum evaluation, fitting, and CIE line
-queries. The loader indexes the FITS files up front and loads temperature
-slices and ion eigensystems on demand. Keep the files available during use.
+Use `XRayPlasmaModels.load` to open local AtomDB FITS files. The returned
+`AtomDB` object contains the tables for spectrum evaluation, fitting, and
+CIE line searches. Temperature slices and ion eigensystems are read as needed.
+Keep the files in place and reuse the database across models.
 
 ## Data files
 
-| Use | Required files |
+| Model or task | Files to unpack |
 | --- | --- |
-| APEC, Wdem, Cempow, cooling flows, and line searches | Matching `*_line.fits` and `*_coco.fits` CIE tables |
-| NEI families, including Equil | Matching `*_nei_line.fits` and `*_nei_comp.fits` tables plus an eigenvector FITS file |
-| Sedov variants | All NEI files plus `sedov.fits` |
-| Resonance scattering with positive column | Line tables with oscillator strengths and ion fractions. CIE uses `cie_eigenfile` or the eigenvectors from a combined load. NEI uses its standard `eigenfile`. |
+| APEC, multi-temperature CIE, cooling flows, custom CIE, and line searches | `*_line.fits` and `*_coco.fits` from the same CIE release |
+| Built-in NEI, including `Equil`, and custom NEI | `*_nei_line.fits` and `*_nei_comp.fits` from the same NEI release, plus a compatible eigenvector FITS file |
+| Sedov variants | The NEI files and `sedov.fits` |
+| Resonance scattering with a positive column | Emissivity files whose line table includes oscillator strengths, plus an eigenvector file for the ion fractions |
 
-Download and unpack the CIE and NEI archives for your AtomDB release or use
-the corresponding tables from an XSPEC installation. For example, AtomDB 3.1.3
-emissivities can be used with `eigen_v3.1.0.fits`, distributed separately as
-`eigen_v3.1.0.fits.bz2`. Pass the decompressed FITS file to the loader. The CIE
-loader accepts both fixed-width and variable-length continuum columns.
-[AtomDB downloads](https://www.atomdb.org/download.php) ·
+For the examples in these guides, use `atomdb_v3.1.3.tar.bz2` for CIE or
+`atomdb_v3.1.3_nei.tar.bz2` for NEI. The NEI examples use
+`eigen_v3.1.0.fits` from the separate `eigen_v3.1.0.fits.bz2` download.
+You can also use the corresponding FITS files from an XSPEC installation.
 [AtomDB release archive](https://hea-www.cfa.harvard.edu/AtomDB/releases/)
 
-Find the Sedov profile in the XSPEC model data directory if the data is
-already installed. You can also download the profile through HEASARC's
-model data service. Pass its local path as `sedovfile`.
+For Sedov, look for `sedov.fits` in your XSPEC model data directory or find it
+through HEASARC's model data service. Pass its local path as `sedovfile`.
 [XSPEC model data](https://heasarc.gsfc.nasa.gov/docs/software/xspec/modeldata.html)
 
 ## CIE tables
 
-A prefix is the shared part of the filenames, including the directory and
-version if present. You can also pass both full filenames.
+Pass the shared path prefix of the line and continuum tables. For
+`apec_v3.1.3_line.fits` and `apec_v3.1.3_coco.fits`, the prefix ends at
+`apec_v3.1.3`. If you renamed the files or keep them in different directories,
+pass both paths explicitly.
 
 ```julia
 import XRayPlasmaModels as pl
 
 prefix = "/path/to/apec_v3.1.3"
 db = pl.load(prefix)
+
+# Equivalent when the files use these names.
 db = pl.load("/path/to/apec_v3.1.3_line.fits", "/path/to/apec_v3.1.3_coco.fits")
 ```
 
-For CIE [resonance scattering](models/resonance-scattering.md), pass
-`cie_eigenfile` to load the equilibrium ion fractions alongside the CIE pair.
+For a CIE-only resonance-scattering model, supply `cie_eigenfile` with the
+CIE pair. [Resonance scattering](models/resonance-scattering.md)
 
 ## NEI and combined tables
 
-Pass `eigenfile` with a prefix to look for both CIE and NEI tables under that
-prefix. This also works with an NEI-only prefix when both CIE files are absent.
-To explicitly load only NEI, pass the prefix as the `nei` keyword. If the
-tables have different prefixes, pass the CIE prefix or the two CIE paths
-positionally and supply the NEI prefix or a tuple of NEI paths as `nei`.
+Choose the form that matches where you keep your files. In every case,
+`eigenfile` is the path to the unpacked eigenvector FITS file.
 
 ```julia
 eigenfile = "/path/to/eigen_v3.1.0.fits"
 
-combined = pl.load(prefix; eigenfile)
-nei_only = pl.load(; nei=prefix, eigenfile)
-separate = pl.load(prefix; nei=("/other/path/ion_lines.fits",
-                               "/other/path/ion_continuum.fits"), eigenfile)
-with_sedov = pl.load(; nei=prefix, eigenfile, sedovfile="/path/to/sedov.fits")
+# NEI only.
+nei_db = pl.load(; nei=prefix, eigenfile)
+
+# CIE and NEI pairs in the same directory, with the same prefix.
+db = pl.load(prefix; eigenfile)
+
+# CIE prefix and two explicit NEI emissivity paths.
+db = pl.load(prefix;
+    nei=("/other/path/ion_lines.fits", "/other/path/ion_continuum.fits"),
+    eigenfile)
+
+# NEI with the additional Sedov profile.
+sedov_db = pl.load(; nei=prefix, eigenfile, sedovfile="/path/to/sedov.fits")
 ```
 
-A combined load can reuse `eigenfile` for the CIE ion fractions needed by
-resonance scattering. It keeps separate caches for CIE and NEI emissivities.
+A positional prefix with `eigenfile` also works for NEI-only data when both
+CIE files are absent. To combine pairs with different prefixes, pass the NEI
+prefix as `nei`. A combined database keeps separate CIE and NEI emissivity
+caches and can reuse the eigenvector file for CIE resonance scattering.
 
 ## Precision and physical constants
 
-By default, `load` uses Float32 for continuum values, Float64 for line
-energies, and Float32 for line emissivities. Pass `AtomDB{C,E,F}` as the first
-argument to choose those three types explicitly.
+The default storage types for continuum data, line energies, and line
+emissivities are `Float32`, `Float64`, and `Float32`, respectively. For
+comparisons that need double-precision storage throughout, pass
+`AtomDB{Float64,Float64,Float64}` as the first argument.
 
 ```julia
 db64 = pl.load(pl.AtomDB{Float64,Float64,Float64}, prefix)
 ```
 
-Existing calls such as `pl.load(pl.AtomDB, prefix)` and the direct
-`pl.AtomDB(prefix)` constructor also work.
+The default `constants=:codata2022` applies to energy conversion, thermal
+broadening, and cooling-flow normalization. Use `constants=:legacy` to
+reproduce the original constants used in the package's XSPEC comparisons.
 
-Both interfaces default to CODATA 2022 for line energy conversion, thermal
-broadening, and cooling-flow normalization. Pass `constants=:legacy` to
-select the original constants used in XSPEC comparisons. The element masses,
-parsec and year conversions, and solar mass are shared by both presets.
+The explicit forms `pl.load(pl.AtomDB, prefix)` and `pl.AtomDB(prefix)` also
+work. The short form `pl.load(prefix)` selects the database type for you.
