@@ -219,8 +219,9 @@ function custom_dem_spectrum(output, edges, db, dem; Tmin = nothing, Tmax = noth
         parameters::NamedTuple = (;), breakpoints = (), prepare = identity, norm::Real = 1.0,
         abundance = nothing, abundances = nothing, abundance_table = :angr, trace_abundance = 1.0,
         redshift::Real = 0.0, thermal_broadening::Bool = false, velocity::Real = 0.0,
-        method = :table, continuum = nothing)
+        method = :table, continuum = nothing, line_profile = nothing, profile_parameters::NamedTuple = (;))
     binning = custom_dem_binning(method, continuum)
+    profile = configure_line_profile(line_profile, profile_parameters, thermal_broadening, !iszero(velocity))
     emission = if dem isa Union{DEMBins,DEMComponents}
         if !(isnothing(Tmin) && isnothing(Tmax) && isempty(parameters) &&
                 breakpoints === () && prepare === identity)
@@ -234,7 +235,8 @@ function custom_dem_spectrum(output, edges, db, dem; Tmin = nothing, Tmax = noth
     kind, p = custom_dem_abundance_parameters(abundance, abundances)
     options = apec_options(abundance_table, trace_abundance, thermal_broadening)
     scales = custom_dem_abundances(kind, p, options)
-    return evaluate_custom_dem!(output, edges, db, scales, options, emission; redshift, norm, velocity, binning)
+    return evaluate_custom_dem!(output, edges, db, scales, options, emission; redshift, norm, velocity, binning,
+        profile = prepare_line_profile(profile, profile_parameters))
 end
 
 evaluate_custom_dem!(::Nothing, edges, db, scales, options, weights::AbstractVector; kwargs...) =
@@ -261,6 +263,10 @@ Use `method=:component_temperature` for thermal widths at the requested
 component temperatures and wavelength-space binning. With the default
 `method=:table`, pass `continuum=:integrated` for bin-integrated energy-space
 continuum.
+
+Pass `line_profile` and a named tuple of `profile_parameters` to supply a
+custom intrinsic line shape. See [`LineProfile`](@ref) and
+[`LineProfileDensity`](@ref) for the callback interface.
 """
 cie_dem(edges::AbstractVector, db::AtomDB, dem; kwargs...) =
     custom_dem_spectrum(nothing, edges, db, dem; kwargs...)

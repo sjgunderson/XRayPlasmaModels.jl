@@ -55,5 +55,21 @@ import SpectralFitting as SF
             @test SF.invokemodel(edges, fit_model) ≈ standalone
             @test !isempty(find_lines(fit_model, 3.9, 4.1))
         end
+
+        line_edges = (db.constants.kev_angstrom / 4) ./ [1.03, 1.003, 0.99, 0.98]
+        profile = (line_profile = TEST_SQUARE_PROFILE,)
+        for method in (:table, :component_temperature)
+            profile_parameters = (width = SF.FitParam(0.02; lower_limit = 0.001, upper_limit = 0.1),)
+            fitted = CIEDEM(db, components; method, profile..., profile_parameters, K = 0.002)
+            @test last(SF.parameter_names(fitted)) === :width
+            initial = SF.invokemodel(line_edges, fitted)
+            fitted.width = 0.04
+            updated = SF.invokemodel(line_edges, fitted)
+            @test updated ≈ cie_dem(line_edges, db, components; method, profile...,
+                profile_parameters = (width = 0.04,), norm = 0.002)
+            @test !isapprox(initial, updated)
+        end
+        @test_throws ArgumentError CIEDEM(db, powerlaw; parameters, profile...,
+            profile_parameters = (alpha = 0.01,))
     end
 end

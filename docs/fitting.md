@@ -1,32 +1,62 @@
 # Fitting with SpectralFitting.jl
 
-Pass an `AtomDB` handle from the [loader](loading.md) to an uppercase
-constructor. These models are additive, and `invokemodel` evaluates them on
-an observed energy grid in keV. See each [model family](README.md) for the
-meaning and units of `K`.
+Load SpectralFitting alongside XRayPlasmaModels to use fit-ready additive
+models. This branch supports SpectralFitting 0.7.3 and 0.7.4.
+
+## Install SpectralFitting
+
+In the Julia package prompt (press `]`), add AstroRegistry once if it is
+absent, then install a compatible SpectralFitting version in the same
+environment as XRayPlasmaModels. [SpectralFitting 0.7 documentation](https://juliaastro.org/SpectralFitting.jl/v0.7/)
+
+```text
+registry add https://github.com/astro-group-bristol/AstroRegistry
+add SpectralFitting@0.7.4
+```
+
+## Set and evaluate fit parameters
+
+Construct the model with a loaded AtomDB object. The example below evaluates
+the starting spectrum on observed energy bin edges in keV. Use the model
+in a SpectralFitting fit problem to compare it with data through the
+instrument response. [SpectralFitting walkthrough](https://juliaastro.org/SpectralFitting.jl/v0.7/walkthrough/)
 
 ```julia
-using XRayPlasmaModels, SpectralFitting
+import XRayPlasmaModels as pl
+using SpectralFitting: FitParam, invokemodel
 
-model = Apec(db; kT = 0.8, K = 1e-3, abundance = FitParam(0.5), redshift = 0.01)
+db = pl.load("/path/to/apec_v3.1.3")
+edges = range(0.3, 8.0; length=2001)
+model = pl.Apec(db;
+    kT=FitParam(0.8; lower_limit=0.2, upper_limit=3.0),
+    abundance=FitParam(0.5; lower_limit=0.0, upper_limit=5.0),
+    redshift=0.01, K=1e-3)
 flux = invokemodel(edges, model)
 ```
 
-For `Apec(db)`, abundance and redshift start frozen. Use `FitParam` for custom
-bounds or to thaw a parameter. The adapter supports SpectralFitting 0.7.3 and
-0.7.4. The models use FITSFiles.jl to read the tables and run without an XSPEC
-runtime dependency.
+With `Apec`, numeric `kT` and `K` are free, while numeric `abundance` and
+`redshift` are frozen. `FitParam` lets you set explicit bounds and choose whether
+a parameter is frozen. Numeric callback parameters in `CIEDEM` and `CustomNEI`
+are fixed by default, including those passed through `profile_parameters`.
 
-Fit-ready APEC, Wdem, Cempow, CIEDEM, and cooling-flow models cache CIE spectra on
-the current energy grid when the grid, redshift, and velocity repeat. Temperature weights and normalization are still
-evaluated at each trial. Free abundances use separate contributions for the
-affected elements or tied abundance groups. The cache retains up to 64 MiB of
-spectral templates per component, and trials with active redshift or velocity
-derivatives use direct synthesis. With multiple Julia threads, direct synthesis
-can split broadened models across temperature nodes.
+Use `K` for the additive model normalization and `norm` for the corresponding
+standalone evaluator. APEC uses the XSPEC plasma normalization, which scales
+the volume integral of the electron and hydrogen number density product by
+distance and redshift. [XSPEC APEC normalization](https://heasarc.gsfc.nasa.gov/docs/software/xspec/manual/XSmodelApec.html)
 
-Pass `cache_spectra=false` to compare with direct synthesis.
-For `CIEDEM` with `method=:component_temperature`, the cache holds the integrated
-continuum and the line profiles are evaluated at the component temperatures.
-The [fit-grid cache notebook](../benchmarks/fit_grid_cache.ipynb) checks spectrum
-and gradient agreement and measures warm objective and gradient times.
+For cooling flows, `K` is expressed in terms of a mass accretion rate.
+Its units depend on whether the model uses a cosmological or local distance.
+[Cooling-flow normalization](models/cie.md#cosmological-and-local-normalization)
+
+## Repeated evaluation
+
+Fit-ready APEC, Wdem, Cempow, CIEDEM, and cooling-flow models can reuse CIE
+spectral templates while the energy grid, redshift, and velocity stay fixed.
+Temperature weights and normalization are recalculated at each trial. The
+cache can store up to 64 MiB of templates per component. Evaluations with
+active redshift or velocity derivatives use direct synthesis. Set
+`cache_spectra=false` to evaluate directly for comparison.
+
+For a custom profile, `CIEDEM` evaluates the lines at each trial.
+`method=:component_temperature` can still cache the continuum.
+[Fit-grid cache notebook](../benchmarks/fit_grid_cache.ipynb)

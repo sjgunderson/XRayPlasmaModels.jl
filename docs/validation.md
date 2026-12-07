@@ -1,21 +1,33 @@
 # Validation and benchmarks
 
-Run `julia --project -e 'using Pkg; Pkg.instantiate(); Pkg.test()'` to check the
-FITS loader, binning, interpolation, redshift, and abundance scaling against
-synthetic tables. In an environment with XRayPlasmaModels, SpectralFitting, and FITSIO installed,
-run `julia test/spectralfitting.jl` to check the additive model interface.
-The tests use FITSIO to write the synthetic tables.
+These checks are available from a local checkout of XRayPlasmaModels.jl.
+The standard test suite uses synthetic FITS tables to exercise the loader,
+temperature interpolation, abundance scaling, binning, and redshift. It
+also checks the custom CIE and NEI evaluators and intrinsic line profiles.
 
-For a direct comparison, run `julia test/xspec_parity.jl /path/to/apec_v3.0.9`
-in an environment with XRayPlasmaModels and `LibXSPEC_jll` installed. The comparison pins
-both evaluators to the supplied FITS pair, reports checksums and the XSPEC
-library package version, and checks the bin-by-bin agreement on broad and
-fine grating grids for plain APEC. The package tests also cover element
-scaling, reference tables, and the broadened variants with synthetic tables.
+```sh
+julia --project -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
+```
 
-The notebooks cover additional scenarios.
+The package reads emissivity tables with FITSFiles.jl. The tests use
+FITSIO.jl to write their synthetic fixtures.
 
-| Notebook | Checks |
+## Fitting and XSPEC comparisons
+
+For the standalone fitting integration test, install XRayPlasmaModels,
+SpectralFitting, and FITSIO in the active environment and run
+`julia test/spectralfitting.jl` from the checkout.
+
+For a direct XSPEC comparison, install XRayPlasmaModels and
+`LibXSPEC_jll` in the active environment and run
+`julia test/xspec_parity.jl /path/to/apec_v3.0.9`. The comparison points
+both implementations at the same CIE FITS pair, reports the file checksums
+and XSPEC library version, and checks the bin-by-bin agreement for plain
+APEC on broad and fine grating grids.
+
+## Notebooks
+
+| Notebook | What it checks |
 | --- | --- |
 | [Fit-grid cache](../benchmarks/fit_grid_cache.ipynb) | Cached and direct spectra, fit objectives, gradients, and timing |
 | [Single-line resonance scattering](../benchmarks/rsapec_validation.ipynb) | APEC line attenuation with an optional XSPEC `rsgauss` comparison |

@@ -3,11 +3,13 @@ module XRayPlasmaModels
 import FITSFiles
 using FITSFiles: Bintable, HDU, fits
 using PhysicalConstants: CODATA2022
+using QuadGK: quadgk
 using SpecialFunctions: erf
 using Unitful: @u_str, ustrip
 
 export AtomDB, solar_abundances
 export LineID, LineMatch, find_lines, line_emissivity, ratio_emissivity
+export LineProfile, LineProfileDensity
 export Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
 export apec, apec!, bapec, vapec, vvapec, bvapec, bvvapec
 export Rsapec, Rsvapec, Rsvvapec, rsapec, rsvapec, rsvvapec, rsapec!, rsvapec!, rsvvapec!
@@ -45,6 +47,7 @@ include("constants.jl")
 include("abundances.jl")
 include("atomdb.jl")
 include("broadening.jl")
+include("line_profiles.jl")
 include("apec.jl")
 include("continuum_binning.jl")
 include("nei.jl")
