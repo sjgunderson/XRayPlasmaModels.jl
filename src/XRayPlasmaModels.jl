@@ -12,6 +12,7 @@ export LineID, LineMatch, find_lines, line_emissivity, ratio_emissivity
 export LineProfile, LineProfileDensity
 export Feklor, Zfeklor, Bfeklor, Zbfeklor
 export feklor, zfeklor, bfeklor, zbfeklor, feklor!, zfeklor!, bfeklor!, zbfeklor!
+export Reflect, reflect, reflect!
 export Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
 export apec, apec!, bapec, vapec, vvapec, bvapec, bvvapec
 export Rsapec, Rsvapec, Rsvvapec, rsapec, rsvapec, rsvvapec, rsapec!, rsvapec!, rsvvapec!
@@ -52,6 +53,9 @@ include("broadening.jl")
 include("line_profiles.jl")
 include("apec.jl")
 include("feklor.jl")
+include("reflect_verner_data.jl")
+include("reflect_green.jl")
+include("reflect.jl")
 include("continuum_binning.jl")
 include("nei.jl")
 include("resonance.jl")
