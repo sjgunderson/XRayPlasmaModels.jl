@@ -186,6 +186,7 @@ include("constants.jl")
 include("dem.jl")
 include("custom_dem.jl")
 include("line_profiles.jl")
+include("feklor.jl")
 if !isnothing(Base.find_package("SpectralFitting"))
     include("custom_dem_fitting.jl")
 end
