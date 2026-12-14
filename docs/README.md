@@ -20,6 +20,7 @@ history or on fractions you supply.
 | A plane-parallel shock or Sedov–Taylor remnant | `Pshock`, `Npshock`, or `Sedov` | [NEI models](models/nei.md#shocks-and-remnants) |
 | Ion fractions or temperature histories from your own calculation | `CustomNEI` (experimental) | [Custom NEI models](models/custom-nei.md) |
 | An intrinsic line shape such as a square top or asymmetric profile | `LineProfile` or `LineProfileDensity` with `CIEDEM` or `CustomNEI` | [Custom line profiles](models/line-profiles.md) |
+| Neutral iron Kα fluorescence | `Feklor` or `Zbfeklor` | [Fe Kα fluorescence](models/feklor.md) |
 | Resonance scattering out of the beam | `Rsapec` or `Rsrnei` (experimental) | [Resonance scattering](models/resonance-scattering.md) |
 
 Uppercase names construct additive SpectralFitting models. Each family guide

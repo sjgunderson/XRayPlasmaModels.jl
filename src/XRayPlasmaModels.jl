@@ -10,6 +10,8 @@ using Unitful: @u_str, ustrip
 export AtomDB, solar_abundances
 export LineID, LineMatch, find_lines, line_emissivity, ratio_emissivity
 export LineProfile, LineProfileDensity
+export Feklor, Zfeklor, Bfeklor, Zbfeklor
+export feklor, zfeklor, bfeklor, zbfeklor, feklor!, zfeklor!, bfeklor!, zbfeklor!
 export Apec, Bapec, Vapec, Vvapec, Bvapec, Bvvapec
 export apec, apec!, bapec, vapec, vvapec, bvapec, bvvapec
 export Rsapec, Rsvapec, Rsvvapec, rsapec, rsvapec, rsvvapec, rsapec!, rsvapec!, rsvvapec!
@@ -49,6 +51,7 @@ include("atomdb.jl")
 include("broadening.jl")
 include("line_profiles.jl")
 include("apec.jl")
+include("feklor.jl")
 include("continuum_binning.jl")
 include("nei.jl")
 include("resonance.jl")

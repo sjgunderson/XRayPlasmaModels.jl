@@ -129,12 +129,17 @@ end
 
 abundance_scales(abundances, options) = map(*, promote(abundances...), options.ratios)
 
-function source_grid(edges, redshift)
+function source_energy_edges(edges, redshift)
     source_edges = edges .* (1.0 + redshift)
     if !all(x -> isfinite(x) && x >= 0, source_edges) ||
             !all(i -> source_edges[i] > source_edges[i - 1], 2:length(source_edges))
         throw(ArgumentError("Energy edges must be finite, nonnegative, and strictly increasing in the source frame"))
     end
+    return source_edges
+end
+
+function source_grid(edges, redshift)
+    source_edges = source_energy_edges(edges, redshift)
     widths = diff(source_edges)
     centers = [source_edges[i] + widths[i] / 2 for i in eachindex(widths)]
     return source_edges, centers, widths
