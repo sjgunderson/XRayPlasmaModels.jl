@@ -140,6 +140,7 @@ end
 include("nei.jl")
 include("feklor.jl")
 include("resonance.jl")
+include("reflect.jl")
 include("dem.jl")
 include("custom_dem.jl")
 include("custom_nei.jl")

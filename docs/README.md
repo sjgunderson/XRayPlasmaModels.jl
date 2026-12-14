@@ -22,8 +22,9 @@ history or on fractions you supply.
 | An intrinsic line shape such as a square top or asymmetric profile | `LineProfile` or `LineProfileDensity` with `CIEDEM` or `CustomNEI` | [Custom line profiles](models/line-profiles.md) |
 | Neutral iron Kα fluorescence | `Feklor` or `Zbfeklor` | [Fe Kα fluorescence](models/feklor.md) |
 | Resonance scattering out of the beam | `Rsapec` or `Rsrnei` (experimental) | [Resonance scattering](models/resonance-scattering.md) |
+| Compton reflection of a continuum from neutral material | `Reflect` | [Neutral reflection](models/reflect.md) |
 
-Uppercase names construct additive SpectralFitting models. Each family guide
+Uppercase names construct SpectralFitting models. Each family guide
 lists the lowercase functions for standalone spectrum evaluation.
 
 ## Working with spectra
